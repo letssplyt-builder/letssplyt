@@ -6,6 +6,11 @@ export interface MessagePaymentLink {
   url: string;
 }
 
+export interface MessagePreviewEarlierDue {
+  event_title: string;
+  amount: number;
+}
+
 export interface MessagePreviewItem {
   participant_id: string;
   display_name: string;
@@ -14,6 +19,8 @@ export interface MessagePreviewItem {
   channel: 'whatsapp' | 'sms';
   payment_links: MessagePaymentLink[];
   breakdown_url: string | null;
+  prior_outstanding?: MessagePreviewEarlierDue[];
+  pay_amount?: number;
 }
 
 export interface MessagePreviewResponse {

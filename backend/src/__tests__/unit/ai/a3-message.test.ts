@@ -83,6 +83,29 @@ describe('A3 message composer', () => {
     expect(prompt).toContain('$12.00');
   });
 
+  it('keeps this event amount in the body when earlier dues change the pay-link total', async () => {
+    const result = await composeParticipantMessage({
+      eventId: EVENT_ID,
+      eventName: 'Dinner',
+      displayName: 'Mark',
+      payerDisplayName: 'Alex Payer',
+      itemNames: [],
+      amountOwed: 25,
+      currency: 'USD',
+      locale: 'en-US',
+      payerHandles: [{ provider: 'venmo', handle_value: '@alex' }],
+      supportedMethods: ['venmo'],
+      channel: 'whatsapp',
+      isRegistered: true,
+      breakdownUrl: 'https://letssplyt.app/s/token',
+      priorOutstanding: [{ eventId: 'evt-brunch', eventTitle: 'Brunch', amount: 10 }],
+    });
+
+    expect(result.messageText).toContain('Your share is $25.00');
+    expect(result.messageText).toContain('Total to pay: $35.00');
+    expect(result.paymentLinks[0]?.url).toContain('amount=35.00');
+  });
+
   it('formats currency in composed message for non-USD', async () => {
     const amount = 10.5;
     const result = await composeParticipantMessage({

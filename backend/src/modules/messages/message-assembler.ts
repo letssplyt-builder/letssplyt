@@ -11,6 +11,11 @@ import {
 } from './deepLinks';
 import { buildCompactSmsMessage } from './compact-sms';
 import { buildShortBreakdownUrl } from './breakdown-url';
+import {
+  payAmountWithPrior,
+  paymentEventNameForLinks,
+  type PriorOutstandingItem,
+} from './prior-outstanding';
 
 export interface AssembledParticipantMessage {
   messageText: string;
@@ -45,12 +50,34 @@ export interface AssembleMessageParams {
   breakdownUrl?: string;
   breakdownToken?: string;
   revisionLeadIn?: string;
+  priorOutstanding?: PriorOutstandingItem[];
+}
+
+function formatPriorOutstandingBlock(
+  prior: PriorOutstandingItem[],
+  currency: string,
+  locale: string,
+  currentAmount: number,
+): string | null {
+  if (prior.length === 0) {
+    return null;
+  }
+
+  const lines = prior.map((item) => {
+    const amount = formatCurrency(item.amount, currency, locale);
+    const title = sanitizePromptInput(item.eventTitle, 80);
+    return `${title}: ${amount}`;
+  });
+  const total = payAmountWithPrior(currentAmount, prior, currency);
+  const totalLabel = formatCurrency(total, currency, locale);
+  return `Also unpaid from earlier:\n${lines.join('\n')}\n\nTotal to pay: ${totalLabel}`;
 }
 
 function assembleWhatsAppMessage(
   params: AssembleMessageParams,
   formattedAmount: string,
   paymentLinks: PaymentLinkResult[],
+  priorBlock: string | null,
 ): string {
   const paymentLines = paymentLinks.map((link) => `${link.label}: ${link.url}`);
   const paymentBlock =
@@ -71,6 +98,7 @@ function assembleWhatsAppMessage(
     params.aiGreeting,
     `Your share is ${formattedAmount}.`,
     breakdownLine,
+    priorBlock,
     paymentBlock,
   ]
     .filter((line): line is string => Boolean(line))
@@ -96,12 +124,21 @@ function assembleSmsMessage(
 export function assembleParticipantMessage(params: AssembleMessageParams): AssembledParticipantMessage {
   const locale = params.locale || defaultLocaleForCurrency(params.currency);
   const formattedAmount = formatCurrency(params.amountOwed, params.currency, locale);
+  const prior = params.priorOutstanding ?? [];
+  const payAmount = payAmountWithPrior(params.amountOwed, prior, params.currency);
+  const payEventName = paymentEventNameForLinks(params.eventName, prior.length);
+  const priorBlock = formatPriorOutstandingBlock(
+    prior,
+    params.currency,
+    locale,
+    params.amountOwed,
+  );
 
   const paymentLinks = buildPaymentLinksForMethods(
     params.payerHandles,
     params.supportedMethods,
-    params.amountOwed,
-    params.eventName,
+    payAmount,
+    payEventName,
     params.currency,
     locale,
   );
@@ -113,7 +150,7 @@ export function assembleParticipantMessage(params: AssembleMessageParams): Assem
 
     const messageText = payUrl
       ? assembleSmsMessage(params, formattedAmount, payUrl)
-      : assembleWhatsAppMessage(params, formattedAmount, paymentLinks);
+      : assembleWhatsAppMessage(params, formattedAmount, paymentLinks, priorBlock);
 
     return {
       messageText,
@@ -123,7 +160,12 @@ export function assembleParticipantMessage(params: AssembleMessageParams): Assem
   }
 
   return {
-    messageText: assembleWhatsAppMessage(params, formattedAmount, paymentLinks),
+    messageText: assembleWhatsAppMessage(
+      params,
+      formattedAmount,
+      paymentLinks,
+      priorBlock,
+    ),
     paymentLinks,
     channel: params.channel,
   };

@@ -224,7 +224,7 @@ describe('Messages send API integration', () => {
           country_code: null,
           join_method: 'manual_name_only',
           display_name: 'Raj',
-          amount_owed: 0,
+          amount_owed: 40,
         },
       ],
       error: null,

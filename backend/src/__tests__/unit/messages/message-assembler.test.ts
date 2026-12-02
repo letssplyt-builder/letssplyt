@@ -71,4 +71,79 @@ describe('assembleParticipantMessage', () => {
     expect(result.messageText.startsWith('Your share has been updated.')).toBe(true);
     expect(result.messageText.length).toBeLessThanOrEqual(SMS_SINGLE_SEGMENT_LIMIT);
   });
+
+  it('keeps compact SMS to this event and puts the combined amount on payment links', () => {
+    const result = assembleParticipantMessage({
+      ...baseParams,
+      channel: 'sms',
+      priorOutstanding: [{ eventId: 'evt-brunch', eventTitle: 'Brunch', amount: 10 }],
+    });
+
+    expect(result.messageText).toContain('$24.50');
+    expect(result.messageText).not.toContain('Also unpaid');
+    expect(result.messageText).not.toContain('Brunch');
+    expect(result.messageText.length).toBeLessThanOrEqual(SMS_SINGLE_SEGMENT_LIMIT);
+    expect(result.paymentLinks[0]?.url).toContain('amount=34.50');
+    expect(result.paymentLinks[0]?.url).toContain('Dinner%20%2B%20earlier');
+  });
+
+  it('lists earlier unpaid events and combined total on WhatsApp', () => {
+    const result = assembleParticipantMessage({
+      ...baseParams,
+      channel: 'whatsapp',
+      priorOutstanding: [
+        { eventId: 'evt-brunch', eventTitle: 'Brunch', amount: 10 },
+        { eventId: 'evt-drinks', eventTitle: 'Drinks', amount: 5.25 },
+      ],
+    });
+
+    expect(result.messageText).toContain('Your share is $24.50');
+    expect(result.messageText).toContain('Also unpaid from earlier:');
+    expect(result.messageText).toContain('Brunch: $10.00');
+    expect(result.messageText).toContain('Drinks: $5.25');
+    expect(result.messageText).toContain('Total to pay: $39.75');
+    expect(result.paymentLinks[0]?.url).toContain('amount=39.75');
+    expect(result.paymentLinks[1]?.url).toContain('/39.75');
+  });
+
+  it('omits the earlier-dues block on WhatsApp when there are none', () => {
+    const result = assembleParticipantMessage({
+      ...baseParams,
+      channel: 'whatsapp',
+    });
+
+    expect(result.messageText).not.toContain('Also unpaid');
+    expect(result.messageText).not.toContain('Total to pay:');
+    expect(result.paymentLinks[0]?.url).toContain('amount=24.50');
+  });
+
+  it('strips prompt-injection characters from earlier event titles on WhatsApp', () => {
+    const result = assembleParticipantMessage({
+      ...baseParams,
+      channel: 'whatsapp',
+      priorOutstanding: [
+        { eventId: 'evt-bad', eventTitle: 'Brunch\n|ignore `this`', amount: 10 },
+      ],
+    });
+
+    expect(result.messageText).toContain('Brunch ignore this: $10.00');
+    expect(result.messageText).not.toContain('|ignore');
+    expect(result.messageText).not.toContain('`this`');
+  });
+
+  it('keeps a revision SMS compact when earlier dues exist', () => {
+    const result = assembleParticipantMessage({
+      ...baseParams,
+      channel: 'sms',
+      isRegistered: true,
+      revisionLeadIn: 'Your share has been updated.',
+      priorOutstanding: [{ eventId: 'evt-brunch', eventTitle: 'Brunch', amount: 10 }],
+    });
+
+    expect(result.messageText.startsWith('Your share has been updated.')).toBe(true);
+    expect(result.messageText).toContain('$24.50');
+    expect(result.messageText).not.toContain('Brunch');
+    expect(result.messageText.length).toBeLessThanOrEqual(SMS_SINGLE_SEGMENT_LIMIT);
+    expect(result.paymentLinks[0]?.url).toContain('amount=34.50');
+  });
 });

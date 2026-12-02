@@ -1420,6 +1420,8 @@ Generate per-participant message previews (without sending). Runs A3 composition
     message_text: string;    // full composed SMS body (includes See full split: line)
     channel: "whatsapp" | "sms";
     breakdown_url: string;   // https://{APP_DOMAIN}/split/{breakdown_token}
+    prior_outstanding: Array<{ event_title: string; amount: number }>; // earlier unpaid events with this organiser; empty if none
+    pay_amount: number;      // amount_owed + prior_outstanding; used in SMS/WhatsApp pay links
     payment_links: Array<{
       provider: string;
       url: string;
