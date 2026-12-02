@@ -10,6 +10,11 @@ import type { PayerHandleInput } from './deepLinks';
 import { hasPositiveBillShare } from './message-eligibility';
 import { resolveParticipantPhoneContext } from './participant-phone';
 import { ensureParticipantBreakdownUrl } from './breakdown-token.service';
+import {
+  loadPriorOutstandingByParticipantId,
+  payAmountWithPrior,
+  type PriorOutstandingItem,
+} from './prior-outstanding';
 
 export interface MessagePreviewItem {
   participant_id: string;
@@ -23,6 +28,8 @@ export interface MessagePreviewItem {
     url: string;
   }>;
   breakdown_url: string | null;
+  prior_outstanding?: Array<{ event_title: string; amount: number }>;
+  pay_amount?: number;
 }
 
 export interface MessagePreviewResponse {
@@ -165,6 +172,16 @@ export async function buildMessagePreviewsForEvent(
   const locale = eventRow.locale ?? 'en-US';
   const eventName = eventRow.title;
   const payerDisplayName = payer.display_name as string;
+  const priorByParticipant = await loadPriorOutstandingByParticipantId({
+    payerId: eventRow.payer_id,
+    currency,
+    excludeEventId: eventId,
+    participants: memberRows.map((row) => ({
+      participantId: row.id as string,
+      userId: (row.user_id as string | null) ?? null,
+      guestPiiToken: (row.guest_pii_token as string | null) ?? null,
+    })),
+  });
   const previews: MessagePreviewItem[] = [];
 
   for (const row of memberRows) {
@@ -191,6 +208,7 @@ export async function buildMessagePreviewsForEvent(
 
     const participantId = row.id as string;
     const breakdownUrl = await ensureParticipantBreakdownUrl(participantId);
+    const priorOutstanding = priorByParticipant.get(participantId) ?? [];
 
     const composed = await composeParticipantMessage({
       eventId,
@@ -206,6 +224,7 @@ export async function buildMessagePreviewsForEvent(
       channel: phoneContext.channel,
       isRegistered: Boolean(row.user_id),
       breakdownUrl,
+      priorOutstanding,
     });
 
     previews.push({
@@ -220,6 +239,11 @@ export async function buildMessagePreviewsForEvent(
         url: link.url,
       })),
       breakdown_url: breakdownUrl,
+      prior_outstanding: priorOutstanding.map((item) => ({
+        event_title: item.eventTitle,
+        amount: item.amount,
+      })),
+      pay_amount: payAmountWithPrior(amountOwed, priorOutstanding, currency),
     });
   }
 
@@ -285,9 +309,20 @@ export async function buildRevisionMessagesForParticipants(
   const currency = eventRow.currency ?? 'USD';
   const locale = eventRow.locale ?? 'en-US';
   const eventName = eventRow.title;
+  const revisionRows = participantRows ?? [];
+  const priorByParticipant = await loadPriorOutstandingByParticipantId({
+    payerId: eventRow.payer_id,
+    currency,
+    excludeEventId: eventId,
+    participants: revisionRows.map((row) => ({
+      participantId: row.id as string,
+      userId: (row.user_id as string | null) ?? null,
+      guestPiiToken: (row.guest_pii_token as string | null) ?? null,
+    })),
+  });
   const packages: RevisionMessagePackage[] = [];
 
-  for (const row of participantRows ?? []) {
+  for (const row of revisionRows) {
     const participantId = row.id as string;
     if (row.amount_owed === null) {
       continue;
@@ -316,6 +351,8 @@ export async function buildRevisionMessagesForParticipants(
 
     const breakdownUrl = await ensureParticipantBreakdownUrl(participantId);
     const payerDisplayName = payer.display_name as string;
+    const priorOutstanding: PriorOutstandingItem[] =
+      priorByParticipant.get(participantId) ?? [];
 
     const composed = assembleParticipantMessage({
       revisionLeadIn: 'Your share has been updated.',
@@ -331,6 +368,7 @@ export async function buildRevisionMessagesForParticipants(
       channel: phoneContext.channel,
       isRegistered: Boolean(row.user_id),
       breakdownUrl,
+      priorOutstanding,
     });
 
     packages.push({

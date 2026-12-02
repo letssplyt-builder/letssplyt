@@ -8,6 +8,12 @@ import { loadParticipantItemNames } from './messages.service';
 import { resolveParticipantPhoneContext } from './participant-phone';
 import { isBreakdownLinkClosed } from './breakdown-token-expiry';
 import {
+  loadPriorOutstandingByParticipantId,
+  outstandingShareForPayLink,
+  payAmountWithPrior,
+  paymentEventNameForLinks,
+} from './prior-outstanding';
+import {
   renderBreakdownClosedPage,
   renderBreakdownNotFoundPage,
   renderBreakdownPage,
@@ -24,13 +30,14 @@ interface ViewerParticipant {
   guest_pii_token: string | null;
   country_code: string | null;
   join_method: string;
+  payment_status: string | null;
 }
 
 async function fetchViewerByToken(token: string): Promise<ViewerParticipant | null> {
   const { data, error } = await supabaseAdmin
     .from('participants')
     .select(
-      'id, event_id, display_name, amount_owed, user_id, guest_pii_token, country_code, join_method',
+      'id, event_id, display_name, amount_owed, user_id, guest_pii_token, country_code, join_method, payment_status',
     )
     .eq('breakdown_token', token)
     .maybeSingle();
@@ -118,9 +125,28 @@ export async function renderSplitBreakdownHtml(token: string): Promise<{ html: s
 
   const viewerAmount =
     viewer.amount_owed !== null ? Number(viewer.amount_owed) : null;
+  const currentOutstanding = outstandingShareForPayLink(
+    viewerAmount,
+    viewer.payment_status,
+  );
+
+  const priorByParticipant = await loadPriorOutstandingByParticipantId({
+    payerId: eventRow.payer_id as string,
+    currency,
+    excludeEventId: viewer.event_id,
+    participants: [
+      {
+        participantId: viewer.id,
+        userId: viewer.user_id,
+        guestPiiToken: viewer.guest_pii_token,
+      },
+    ],
+  });
+  const earlierDues = priorByParticipant.get(viewer.id) ?? [];
+  const payAmount = payAmountWithPrior(currentOutstanding, earlierDues, currency);
 
   const paymentLinks: BreakdownPaymentLink[] = [];
-  if (viewerAmount !== null && viewerAmount > 0) {
+  if (payAmount > 0) {
     const phoneContext = await resolveParticipantPhoneContext({
       user_id: viewer.user_id,
       guest_pii_token: viewer.guest_pii_token,
@@ -142,6 +168,10 @@ export async function renderSplitBreakdownHtml(token: string): Promise<{ html: s
       bank_transfer: 'Bank transfer',
       other: 'Other',
     };
+    const payEventName = paymentEventNameForLinks(
+      eventRow.title as string,
+      earlierDues.length,
+    );
     for (const handle of payerHandles) {
       if (!paymentConfig.supportedMethods.includes(handle.provider)) {
         continue;
@@ -149,8 +179,8 @@ export async function renderSplitBreakdownHtml(token: string): Promise<{ html: s
       const targets = buildPaymentLinkTargets({
         provider: handle.provider,
         handleValue: handle.handle_value,
-        amountMajorUnits: viewerAmount,
-        eventName: eventRow.title as string,
+        amountMajorUnits: payAmount,
+        eventName: payEventName,
       });
       if (!targets) {
         continue;
@@ -174,6 +204,11 @@ export async function renderSplitBreakdownHtml(token: string): Promise<{ html: s
     viewerShareLabel:
       viewerAmount !== null ? formatCurrency(viewerAmount, currency, locale) : null,
     paymentLinks,
+    earlierDues: earlierDues.map((item) => ({
+      eventTitle: item.eventTitle,
+      amountLabel: formatCurrency(item.amount, currency, locale),
+    })),
+    payTotalLabel: payAmount > 0 ? formatCurrency(payAmount, currency, locale) : null,
   });
 
   return { html, status: 200 };

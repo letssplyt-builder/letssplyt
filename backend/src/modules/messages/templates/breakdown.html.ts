@@ -24,6 +24,11 @@ function formatParticipantLabel(row: BreakdownRow): string {
   return `${escapeHtml(row.displayName)}${suffix}`;
 }
 
+export interface BreakdownEarlierDue {
+  eventTitle: string;
+  amountLabel: string;
+}
+
 export interface BreakdownPageParams {
   eventTitle: string;
   payerName: string;
@@ -32,6 +37,8 @@ export interface BreakdownPageParams {
   totalLabel: string;
   viewerShareLabel: string | null;
   paymentLinks: BreakdownPaymentLink[];
+  earlierDues?: BreakdownEarlierDue[];
+  payTotalLabel?: string | null;
 }
 
 function escapeHref(url: string): string {
@@ -79,8 +86,39 @@ function letsSplytOpenPay(anchor, event) {
 }
 `.trim();
 
+function renderEarlierDuesSection(params: BreakdownPageParams): string {
+  const earlier = params.earlierDues ?? [];
+  if (earlier.length === 0) {
+    return '';
+  }
+
+  const rows = earlier
+    .map(
+      (due) => `<tr class="split-row">
+        <td class="col-name">${escapeHtml(due.eventTitle)}</td>
+        <td class="col-amount">${escapeHtml(due.amountLabel)}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `<div class="earlier-section">
+      <h2 class="title">Also unpaid</h2>
+      <p class="subtitle">Earlier events with ${escapeHtml(params.payerName)} that are still outstanding. Not itemized.</p>
+      <table class="split-table">
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th style="text-align:right">Amount</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
 function renderPaymentSection(params: BreakdownPageParams): string {
-  if (!params.viewerShareLabel || params.paymentLinks.length === 0) {
+  const payTotal = params.payTotalLabel ?? params.viewerShareLabel;
+  if (!payTotal || params.paymentLinks.length === 0) {
     return '';
   }
 
@@ -97,11 +135,19 @@ function renderPaymentSection(params: BreakdownPageParams): string {
     })
     .join('');
 
+  const hasEarlier = (params.earlierDues ?? []).length > 0;
+  const amountCopy = hasEarlier
+    ? `You owe <strong>${escapeHtml(payTotal)}</strong> to ${escapeHtml(params.payerName)} (this event + earlier unpaid)`
+    : `You owe <strong>${escapeHtml(payTotal)}</strong> to ${escapeHtml(params.payerName)}`;
+  const note = hasEarlier
+    ? 'Tap a button to open your payment app with the combined amount pre-filled. Settlement in LetsSplyt is still per event.'
+    : 'Tap a button to open your payment app with the amount pre-filled.';
+
   return `<div class="pay-section">
       <h2 class="pay-title">Pay your share</h2>
-      <p class="pay-amount">You owe <strong>${escapeHtml(params.viewerShareLabel)}</strong> to ${escapeHtml(params.payerName)}</p>
+      <p class="pay-amount">${amountCopy}</p>
       <div class="pay-actions">${buttons}</div>
-      <p class="pay-note">Tap a button to open your payment app with the amount pre-filled.</p>
+      <p class="pay-note">${note}</p>
     </div>`;
 }
 
@@ -167,6 +213,7 @@ export function renderBreakdownPage(params: BreakdownPageParams): string {
       border: 1px solid #E5E7EB; border-radius: 12px; padding: 12px 14px; margin: 0;
     }
     .pay-note { font-size: 12px; color: #9CA3AF; line-height: 1.4; }
+    .earlier-section { margin-top: 28px; }
   </style>
 </head>
 <body>
@@ -197,6 +244,7 @@ export function renderBreakdownPage(params: BreakdownPageParams): string {
           </tr>
         </tbody>
       </table>
+      ${renderEarlierDuesSection(params)}
       ${renderPaymentSection(params)}
       <p class="footnote">This link is personal — only share if you are comfortable showing the full split.</p>
     </div>

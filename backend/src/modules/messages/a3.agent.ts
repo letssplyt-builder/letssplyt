@@ -8,6 +8,7 @@ import {
   type AssembledParticipantMessage,
 } from './message-assembler';
 import type { PayerHandleInput } from './deepLinks';
+import type { PriorOutstandingItem } from './prior-outstanding';
 
 export interface ComposeParticipantMessageParams {
   eventId: string;
@@ -23,6 +24,7 @@ export interface ComposeParticipantMessageParams {
   channel: 'whatsapp' | 'sms';
   isRegistered: boolean;
   breakdownUrl?: string;
+  priorOutstanding?: PriorOutstandingItem[];
 }
 
 /** Builds the participant SMS/WhatsApp body with a fixed opening line (no LLM). */
@@ -49,6 +51,7 @@ export async function composeParticipantMessage(
     channel: params.channel,
     isRegistered: params.isRegistered,
     breakdownUrl: params.breakdownUrl,
+    priorOutstanding: params.priorOutstanding,
   });
 
   validateMessageContainsAmount(

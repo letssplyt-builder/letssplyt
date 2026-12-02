@@ -185,6 +185,44 @@ function makeStyles(theme: Theme) {
       marginBottom: 14,
       fontFamily: theme.fontBody,
     },
+    earlierSection: {
+      borderRadius: theme.radiusSm,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.line,
+      padding: 14,
+      marginBottom: 14,
+      gap: 8,
+    },
+    earlierTitle: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: theme.ink,
+      fontFamily: theme.fontBody,
+    },
+    earlierRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    earlierEvent: {
+      flex: 1,
+      fontSize: 13,
+      color: theme.ink2,
+      fontFamily: theme.fontBody,
+    },
+    earlierAmount: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.ink,
+      fontFamily: theme.fontBody,
+    },
+    earlierTotal: {
+      fontSize: 12,
+      color: theme.ink2,
+      marginTop: 4,
+      fontFamily: theme.fontBody,
+    },
     linksSection: {
       gap: 8,
     },
@@ -354,7 +392,16 @@ export function MessagePreviewScreen({ navigation, route }: Props) {
 
   const amountLabel = useMemo(() => {
     if (!selected) return '';
-    return formatSplitMoney(selected.amount_owed, storeCurrency);
+    const current = formatSplitMoney(selected.amount_owed, storeCurrency);
+    const payAmount = selected.pay_amount;
+    if (
+      typeof payAmount === 'number' &&
+      payAmount > selected.amount_owed &&
+      (selected.prior_outstanding?.length ?? 0) > 0
+    ) {
+      return `${current} this event · ${formatSplitMoney(payAmount, storeCurrency)} to pay`;
+    }
+    return current;
   }, [storeCurrency, selected]);
 
   const selectParticipant = (index: number) => {
@@ -502,6 +549,28 @@ export function MessagePreviewScreen({ navigation, route }: Props) {
                   </Text>
                 </View>
               </View>
+
+              {(selected.prior_outstanding?.length ?? 0) > 0 ? (
+                <View style={styles.earlierSection}>
+                  <Text style={styles.earlierTitle}>Also unpaid from earlier</Text>
+                  {selected.prior_outstanding!.map((due) => (
+                    <View key={`${due.event_title}-${due.amount}`} style={styles.earlierRow}>
+                      <Text style={styles.earlierEvent}>{due.event_title}</Text>
+                      <Text style={styles.earlierAmount}>
+                        {formatSplitMoney(due.amount, storeCurrency)}
+                      </Text>
+                    </View>
+                  ))}
+                  <Text style={styles.earlierTotal}>
+                    Pay link total:{' '}
+                    {formatSplitMoney(
+                      selected.pay_amount ?? selected.amount_owed,
+                      storeCurrency,
+                    )}
+                    . SMS guests open the breakdown page to pay this amount.
+                  </Text>
+                </View>
+              ) : null}
 
               {selected.breakdown_url ? (
                 <Pressable

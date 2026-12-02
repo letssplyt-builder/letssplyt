@@ -71,6 +71,7 @@ describe('MessagePreviewScreen', () => {
       expect(screen.getByLabelText('Preview message for Jordan')).toBeTruthy();
     });
     expect(screen.getByText(/Hi Alex/)).toBeTruthy();
+    expect(screen.queryByText('Also unpaid from earlier')).toBeNull();
   });
 
   it('enables Send to all without previewing every participant', async () => {
@@ -181,6 +182,31 @@ describe('MessagePreviewScreen', () => {
     const send = screen.getByLabelText('Send to all');
     expect(send.props.accessibilityState?.disabled ?? send.props.disabled).toBeTruthy();
     expect(messagesService.sendEventMessages).not.toHaveBeenCalled();
+  });
+
+  it('shows earlier unpaid events and the combined pay total', async () => {
+    jest.spyOn(messagesService, 'fetchMessagePreviews').mockResolvedValue({
+      previews: [
+        {
+          ...PREVIEWS[0]!,
+          prior_outstanding: [{ event_title: 'Brunch', amount: 12 }],
+          pay_amount: 32,
+        },
+      ],
+    });
+
+    render(
+      <MessagePreviewScreen
+        navigation={{ goBack: mockGoBack, navigate: mockNavigate } as never}
+        route={{ key: 'MessagePreview-1', name: 'MessagePreview', params: { eventId: 'event-1' } }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Also unpaid from earlier')).toBeTruthy();
+      expect(screen.getByText('Brunch')).toBeTruthy();
+      expect(screen.getByText(/Pay link total:/)).toBeTruthy();
+    });
   });
 
 });
