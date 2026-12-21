@@ -1,6 +1,6 @@
 # LetsSplyt — Groups (Trips)
 
-**Status:** Accepted — E14-S01–S03 landed (schema, APIs, join); E14-S04 Groups tab next  
+**Status:** Accepted — E14-S01–S04 landed (schema, APIs, join, Groups tab); E14-S05 in-group events next  
 **Date:** 2026-12-21  
 **Decided by:** Pawan  
 **Authoritative for:** Groups product rules, lifecycle, freeze/send, settlement grain, edge cases.  

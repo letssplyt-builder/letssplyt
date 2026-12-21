@@ -9,6 +9,12 @@ export type HomeStackParamList = {
   GuestDetail: { phoneHash: string };
 };
 
+export type GroupsStackParamList = {
+  Groups: undefined;
+  Notifications: undefined;
+  GroupDetail: { groupId: string; role?: 'creator' | 'member' };
+};
+
 export type EventsStackParamList = {
   Events: undefined;
   Notifications: undefined;
@@ -58,6 +64,7 @@ export type ProfileStackParamList = SettingsStackParamList;
 export type MainTabParamList = {
   HomeTab: NavigatorScreenParams<HomeStackParamList> | undefined;
   EventsTab: NavigatorScreenParams<EventsStackParamList> | undefined;
+  GroupsTab: NavigatorScreenParams<GroupsStackParamList> | undefined;
   SettingsTab: NavigatorScreenParams<SettingsStackParamList> | undefined;
 };
 

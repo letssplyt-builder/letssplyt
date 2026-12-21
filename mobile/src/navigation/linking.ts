@@ -57,6 +57,11 @@ export const linking: LinkingOptions<RootStackParamList> = {
               EventDetail: 'events/:eventId',
             },
           },
+          GroupsTab: {
+            screens: {
+              GroupDetail: 'groups/:groupId',
+            },
+          },
         },
       },
     },

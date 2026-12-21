@@ -61,7 +61,7 @@ RootNavigator (NativeStack)
 │
 ├── BiometricLockScreen    ← shown when stored credentials exist but app is locked (cold start or idle)
 │
-├── MainTabs           ← shown when session is valid and unlocked (BottomTabNavigator) — **3 tabs** (Dashboard, Events, Settings)
+├── MainTabs           ← shown when session is valid and unlocked (BottomTabNavigator) — **4 tabs** (Dashboard, Events, Groups, Settings)
 │   ├── HomeTab         (icon: home) — tab label **Dashboard**
 │   │   └── HomeStack (NativeStack)
 │   │       ├── HomeScreen               ← net balance + Members|Guests toggle + counterparty lists
@@ -72,7 +72,7 @@ RootNavigator (NativeStack)
 │   │
 │   ├── EventsTab       (icon: list)
 │   │   └── EventsStack (NativeStack)
-│   │       ├── EventsScreen             ← Active|Settled toggle + created/joined sections
+│   │       ├── EventsScreen             ← Active|Settled toggle + created/joined sections (**no in-group expenses**)
 │   │       ├── NotificationsScreen      ← same inbox UI as Home stack
 │   │       ├── EventDetailScreen        ← payer or participant view (joining / settlement)
 │   │       ├── ReceiptScanScreen        ← native doc scanner launcher
@@ -81,6 +81,12 @@ RootNavigator (NativeStack)
 │   │       ├── SplitEntryScreen         ← 4-tab split mode picker
 │   │       ├── SplitReviewScreen        ← final per-person amounts
 │   │       └── MessageSendingScreen     ← sending progress + green checks
+│   │
+│   ├── GroupsTab       (icon: diamond) — tab label **Groups**
+│   │   └── GroupsStack (NativeStack)
+│   │       ├── GroupsListScreen         ← Active|Settled; trips created / joined
+│   │       ├── NotificationsScreen      ← same inbox UI as Home/Events
+│   │       └── GroupDetailScreen        ← owner: QR `/join/g/` until Send, roster Realtime, expenses + incomplete badge, Add expense (E14-S05). Member: same numbers, read-only (no QR/send/delete)
 │   │
 │   └── SettingsTab     (icon: settings)
 │       └── SettingsStack (NativeStack)
@@ -286,6 +292,8 @@ Do not use Redux or Context API for application state. Zustand provides the righ
 | Race safety | Stale `loadNotifications` / `loadUnreadCount` do not overwrite in-flight mark-read; local read state merged over stale server rows |
 | Mark read API | `PATCH /users/me/notifications/:id/read` via `apiPatchAuth` in `notifications.service.ts` |
 | Logout | `clear()` resets inbox state |
+
+**Group store (`mobile/src/store/groupStore.ts`):** `GET/POST /groups`, `GET /groups/:id`. `viewerRole` (`creator` | `member`) drives owner vs member chrome. No push on load or member add.
 
 ```typescript
 // mobile/src/stores/eventStore.ts
@@ -1203,6 +1211,23 @@ Entry:
 
 ---
 
+### GroupsStack (E14-S04)
+
+Independent of Events. In-group expenses never appear on the Events tab.
+
+#### GroupsListScreen
+
+**Layout:** Active | Settled toggle; **Trips you created** / **Trips you joined**. FAB **＋ New trip** → create modal (title) → `POST /api/v1/groups` → `GroupDetailScreen` with QR at `join_url` (`/join/g/{token}`). List: `GET /api/v1/groups`. Tapping the **Groups** tab resets the stack to this list.
+
+#### GroupDetailScreen
+
+- **Owner (`role=creator`):** QR + copy/share while `join_url` is present (token active until Send). Live roster via Supabase Realtime on `group_members`. Expense list with **Incomplete** badge when `split_complete` is false. **Add expense →** (wired in E14-S05). No push/SMS on member add.
+- **Member:** same roster, amounts, and event titles/shares; **no** QR, send, or delete.
+
+**Tab navigation:** Tapping **Groups** resets to `GroupsListScreen`.
+
+---
+
 ### SettingsStack
 
 #### SettingsScreen (bottom tab root)
@@ -1399,7 +1424,7 @@ When someone scans the QR code or taps a join link, a **server-rendered web page
 **AppJoinedScreen:**
 - "You've joined! 🎉" / "You're in!"
 - Event: "View event →" → EventDetailScreen
-- Group: "Done →" → MainTabs (Groups tab in E14-S04)
+- Group: "Done →" → Groups tab GroupDetail when `groupId` is present
 
 **AppLockedScreen:**
 - "This group is no longer accepting new members"

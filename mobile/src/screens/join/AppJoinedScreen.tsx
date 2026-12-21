@@ -47,10 +47,32 @@ function makeStyles(theme: Theme) {
 export function AppJoinedScreen({ navigation, route }: Props) {
   const { theme } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
-  const { eventId, eventName, kind } = route.params;
+  const { eventId, eventName, groupId, kind } = route.params;
   const isGroup = kind === 'group';
 
   const handleViewEvent = () => {
+    if (isGroup && groupId) {
+      navigation.reset({
+        index: 0,
+        routes: [
+          {
+            name: 'MainTabs',
+            state: {
+              routes: [
+                {
+                  name: 'GroupsTab',
+                  state: {
+                    routes: [{ name: 'GroupDetail', params: { groupId, role: 'member' } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+      return;
+    }
+
     if (!eventId || isGroup) {
       navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
       return;
