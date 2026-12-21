@@ -96,7 +96,8 @@ Root auth stack also includes:
 │   └── LegalDocumentScreen   ← PhoneEntryScreen Terms/Privacy links (unauthenticated)
 │
 └── Modal screens (presented over any context):
-    ├── AppJoinScreen           ← universal link opens here when app is installed
+    ├── AppJoinScreen           ← event universal link `/join/:token` when app is installed
+    ├── GroupAppJoin            ← group/trip universal link `/join/g/:token` (reuses AppJoinScreen)
     │   └── AppJoinedScreen    ← success confirmation after joining
     ├── AppLockedScreen         ← event was locked before they could join
     ├── CreateEventModal        ← from HomeScreen or EventsScreen FAB
@@ -106,7 +107,7 @@ Root auth stack also includes:
     └── ConfirmPaymentModal     ← payer confirms a self-report
 ```
 
-AppJoinScreen receives `token` as a route param from the deep link. It calls `POST /api/v1/join/:token` (the combined mobile join endpoint) with body `{ user_id: supabase_uid }` to join the event, then navigates to AppJoinedScreen on success.
+AppJoinScreen receives `token` as a route param from the deep link. Event joins call `GET /api/v1/join/:token/preview` then `POST /api/v1/join/:token/app-join`. Group joins (`GroupAppJoin`) call `GET /api/v1/groups/join/:token/preview` then `POST /api/v1/groups/join/:token`. Success navigates to AppJoinedScreen.
 
 ---
 
@@ -116,7 +117,8 @@ These URL patterns must be handled by the app navigator:
 
 | URL Pattern | Screen | Notes |
 |-------------|--------|-------|
-| `[APP_DOMAIN]/join/:token` | Browser join page (web) OR in-app join if app installed | Universal link |
+| `[APP_DOMAIN]/join/:token` | Browser join page (web) OR in-app `AppJoin` if app installed | Event universal link |
+| `[APP_DOMAIN]/join/g/:token` | Browser group join (web) OR in-app `GroupAppJoin` if app installed | Group/trip; **not** parsed as event token `g`. AASA `/join/*` already covers this path. |
 | `letssplyt://events/:eventId` | EventDetailScreen | Internal deep link |
 | `letssplyt://auth/verify` | OTPVerifyScreen | Used by Supabase Auth email magic links if added later |
 
@@ -216,7 +218,8 @@ export const linking: LinkingOptions<RootParamList> = {
           },
         },
       },
-      AppJoin: 'join/:token',           // in-app join (when app is installed)
+      GroupAppJoin: 'join/g/:token',    // group/trip in-app join (must be registered before AppJoin)
+      AppJoin: 'join/:token',           // event in-app join (when app is installed)
     },
   },
   // CRITICAL: Handle cold start (app was closed when link was tapped)
@@ -741,7 +744,7 @@ The backend still supports `context: 'login'` for other entry points (e.g. web j
   - Call `authStore.applyAuthResponse()` — sets session in memory immediately; `RootNavigator` resets stack off OTP (do not rely on navigator `key` remount)
 - On success navigation (via `RootNavigator` + `resolveAuthenticatedRoute`):
   1. If device biometrics enrolled → `BiometricOptInScreen` (user can Enable or Skip)
-  2. Else if pending join deep link → `AppJoinScreen`
+  2. Else if pending join deep link → `AppJoinScreen` (or `GroupAppJoin` when `pendingJoinKind === 'group'`)
   3. Else if `is_new_user` → `PushPermissionScreen`
   4. Else if `is_new_user` (after push, unless a join token is pending) → `PaymentHandlePromptScreen`
   5. Else → `MainTabs`
@@ -1386,17 +1389,17 @@ When someone scans the QR code or taps a join link, a **server-rendered web page
 - "Download LetsSplyt" banner
 
 **AppJoinScreen (in-app, Universal Link fires):**
-- "You've been invited to join [Event Name]" header
-- Creator name and avatar
-- Phone number pre-filled (from user's logged-in account)
-- "Join as [Name] →" CTA → POST `/api/v1/join/:token` with body `{ user_id: supabase_uid }` (the combined mobile join endpoint — NOT the multi-step web flow)
-- If user not logged in → redirect to PhoneEntryScreen first, then return here
+- Event (`AppJoin`, `/join/:token`): "You've been invited to join [Event Name]"; POST `/api/v1/join/:token/app-join`
+- Group (`GroupAppJoin`, `/join/g/:token`): trip copy; POST `/api/v1/groups/join/:token`
+- Creator/organiser name
+- "Join as [Name] →" CTA (authenticated user — NOT the multi-step web OTP flow)
+- If user not logged in → redirect to PhoneEntryScreen first, then return here (`pendingJoinKind` preserved)
 - On success → AppJoinedScreen
 
 **AppJoinedScreen:**
-- "You've joined! 🎉"
-- Shows event name + estimated share (if bill not yet split) or actual share
-- "View event →" → deep links to EventDetailScreen
+- "You've joined! 🎉" / "You're in!"
+- Event: "View event →" → EventDetailScreen
+- Group: "Done →" → MainTabs (Groups tab in E14-S04)
 
 **AppLockedScreen:**
 - "This group is no longer accepting new members"
@@ -2387,6 +2390,9 @@ The web join pages are **not** React Native — they are server-rendered or Reac
 | `GET /join/:token` | WebJoinScreen (new visitor or returning visitor, determined server-side) |
 | `POST /join/:token/otp/request` | Processes join form submission, triggers OTP send |
 | `POST /join/:token/otp/verify` | Processes OTP entry, returns session |
+| `GET /join/g/:token` | Group/trip WebJoinScreen (no 24h TTL; `is_active` only) |
+| `POST /join/g/:token/otp/request` | Group join OTP send (same `otp.service.ts`) |
+| `POST /join/g/:token/otp/verify` | Group join OTP verify → `group_members` (`qr_web`), not `participants` |
 | `GET /join/:token/status` | Returns current join/lock status of the event |
 | `GET /join/:token/joined` | WebJoinedScreen |
 | `GET /join/:token/locked` | WebLockedScreen |
@@ -2404,7 +2410,7 @@ On every GET to `/join/:token`:
 
 ### Universal Link Interception
 
-When the device has the LetsSplyt app installed, iOS/Android intercepts the `/join/:token` URL before the browser opens and redirects to the app's AppJoinScreen. The web pages are only reached when the app is not installed. No special server-side code is needed — this is handled entirely by the `.well-known/` files specified in Section 1.
+When the device has the LetsSplyt app installed, iOS/Android intercepts `/join/:token` and `/join/g/:token` before the browser opens (`pathPrefix: '/join/'` already covers `/join/g/`). Event links open `AppJoin`; group links open `GroupAppJoin`. The web pages are only reached when the app is not installed.
 
 ### Responsive Design
 

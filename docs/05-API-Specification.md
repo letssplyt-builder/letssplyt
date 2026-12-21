@@ -662,6 +662,48 @@ Same PII rules as event manual add (`hashPhone` / `encrypt`). No “added to gro
 - `400 CANNOT_REMOVE_ORGANISER`
 - `409 MEMBER_ON_EVENTS` — `{ error: { code, message, details: { events: Array<{ id, title }> } } }`
 
+### GET `/join/g/:token`
+**Auth:** `[NO AUTH]` | **Built in:** E14-S03
+
+Server-rendered HTML join for a group/trip. Same OTP stack as event join (`otp.service.ts`, `OTP_DEV_BYPASS`). Token has **no 24h TTL** — only `group_join_tokens.is_active` (Send deactivates; Unlock reactivates). Success inserts `group_members` with `join_method='qr_web'` and `amount_owed=null`; it does **not** create `events.participants`. Duplicate join returns **409 `ALREADY_JOINED`**.
+
+Form posts to `/join/g/{token}/otp/request` and `/join/g/{token}/otp/verify` (aliases: `POST /join/g/:token`, `POST /join/g/:token/verify-otp`). CSRF cookie pattern matches event join.
+
+### GET `/groups/join/:token/preview`
+**Auth:** `[NO AUTH]` | **Built in:** E14-S03
+
+Lightweight preview for in-app group join (`GroupAppJoin`).
+
+**Response `200`:**
+```typescript
+{
+  groupName: string;
+  creatorName: string;
+  joinable: boolean; // true when token is_active
+  pageKind: "form" | "locked" | "not_found";
+}
+```
+
+### POST `/groups/join/:token`
+**Auth:** `[AUTH]` | **Built in:** E14-S03
+
+In-app join. Creates `group_members` with `join_method='qr_app'` and `user_id=req.user.id`. New member is on **zero** in-group events. `amount_owed` is null.
+
+**Response `201`:**
+```typescript
+{
+  groupId: string;
+  groupName: string;
+  amount_owed: null;
+  memberId: string;
+}
+```
+
+**Error codes:**
+- `GROUP_IS_LOCKED` 400 — token inactive (Send already happened)
+- `ALREADY_JOINED` 409 — user already a group member
+- `TOKEN_NOT_FOUND` 404 — invalid token
+
 ---
 
 ## Event Endpoints
@@ -2074,7 +2116,8 @@ Delivery status callback for each message sent. Twilio calls this for `delivered
 |-------|---------|------|
 | `GET /privacy` | Privacy policy page | `[NO AUTH]` |
 | `GET /terms` | Terms of service page | `[NO AUTH]` |
-| `GET /join/:token` | Browser join invitation page | `[NO AUTH]` |
+| `GET /join/:token` | Browser join invitation page (event) | `[NO AUTH]` |
+| `GET /join/g/:token` | Browser join invitation page (group/trip; no 24h TTL) | `[NO AUTH]` |
 
 ## Infrastructure / Well-Known Endpoints
 
@@ -2123,6 +2166,12 @@ Android Digital Asset Links JSON. Required for App Links (Android). The backend 
 | DELETE | /groups/:id | AUTH PAYER | — |
 | POST | /groups/:id/members/manual | AUTH PAYER | — |
 | DELETE | /groups/:id/members/:memberId | AUTH PAYER | — |
+| GET | /join/g/:token | NO AUTH | — |
+| POST | /join/g/:token | NO AUTH | — |
+| POST | /join/g/:token/otp/request | NO AUTH | 3/phone/10min, 20/IP/hr |
+| POST | /join/g/:token/otp/verify | NO AUTH | 3/phone/10min |
+| GET | /groups/join/:token/preview | NO AUTH | — |
+| POST | /groups/join/:token | AUTH | — |
 | GET | /events | AUTH | — |
 | POST | /events | AUTH | 20/user/hr |
 | GET | /events/:id | AUTH | — |

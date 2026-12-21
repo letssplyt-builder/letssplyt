@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { createGroup, deleteGroup, getGroupById, listGroups } from './group.service';
 import { addManualGroupMember, removeGroupMember } from './group-member.service';
+import { appJoinGroup, getGroupJoinPreview } from './group-join.service';
 
 const createGroupSchema = z.object({
   title: z.string().trim().min(1).max(100),
@@ -45,6 +46,48 @@ function validationError(res: Response, issues: z.ZodIssue[]): void {
       details: issues,
     },
   });
+}
+
+export async function handleGroupJoinPreview(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const token = req.params.token;
+    if (!token) {
+      res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Join token is required' },
+      });
+      return;
+    }
+
+    const preview = await getGroupJoinPreview(token);
+    res.status(200).json(preview);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function handleGroupAppJoin(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const token = req.params.token;
+    if (!token) {
+      res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Join token is required' },
+      });
+      return;
+    }
+
+    const result = await appJoinGroup(token, req.user!.id);
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function handleCreateGroup(

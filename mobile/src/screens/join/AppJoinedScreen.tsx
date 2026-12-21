@@ -47,10 +47,11 @@ function makeStyles(theme: Theme) {
 export function AppJoinedScreen({ navigation, route }: Props) {
   const { theme } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
-  const { eventId, eventName } = route.params;
+  const { eventId, eventName, kind } = route.params;
+  const isGroup = kind === 'group';
 
   const handleViewEvent = () => {
-    if (!eventId) {
+    if (!eventId || isGroup) {
       navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
       return;
     }
@@ -82,7 +83,7 @@ export function AppJoinedScreen({ navigation, route }: Props) {
       footer={
         <FadeSlideIn delay={160}>
           <PrimaryButton
-            label="View event →"
+            label={isGroup ? 'Done →' : 'View event →'}
             onPress={handleViewEvent}
             accessibilityLabel={`View ${eventName}`}
           />
@@ -94,8 +95,9 @@ export function AppJoinedScreen({ navigation, route }: Props) {
         <Text style={styles.title}>You&apos;re in!</Text>
         <Text style={styles.subtitle}>{eventName}</Text>
         <Text style={styles.body}>
-          Your share will appear once the bill is split. You can check the event any time from
-          Events.
+          {isGroup
+            ? 'You are on this trip. Your share will appear when the organiser sends.'
+            : 'Your share will appear once the bill is split. You can check the event any time from Events.'}
         </Text>
       </FadeSlideIn>
     </AuthGradientLayout>

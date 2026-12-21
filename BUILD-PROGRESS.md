@@ -1,9 +1,9 @@
 # LetsSplyt — Build Progress
 **Project:** LetsSplyt mobile bill-splitting app
 **Last updated:** 2026-12-21
-**Current story:** E14-S03 — Group join (web + app + deep links, no 24h TTL)
+**Current story:** E14-S04 — Groups tab + QR + live roster + member detailed view
 
-> E14-S02 confirmed. Do not mark E14-S03 `[x]` until Pawan confirms. E12-S04 / E13 remain unchecked.
+> E14-S03 confirmed. Do not mark E14-S04 `[x]` until Pawan confirms. E12-S04 / E13 remain unchecked.
 
 > **AI:** Read this file at the start of every session to know where we left off.
 > Find the first `[ ]` story below and build it. After Pawan confirms it's done, change `[ ]` to `[x]` and add the date.
@@ -113,7 +113,7 @@
 ### Epic 14: Groups (independent of Events tab)
 - [x] E14-S01 — Groups schema, RLS, shared types (2026-12-21)
 - [x] E14-S02 — Group CRUD + join tokens + member APIs (2026-12-21)
-- [ ] E14-S03 — Group join (web + app + deep links, no 24h TTL)
+- [x] E14-S03 — Group join (web + app + deep links, no 24h TTL) (2026-12-21)
 - [ ] E14-S04 — Groups tab + QR + live roster + member detailed view
 - [ ] E14-S05 — In-group events (subset, category, no lock, no send, hidden from Events)
 - [ ] E14-S06 — Group Send + hosted `/split/g/:token` + prior-outstanding includes groups
@@ -130,8 +130,8 @@
 | Tier 1 — Foundation | 4 | 16 | 16 | 0 |
 | Tier 2 — Core Flow | 5 | 24 | 20 | 4 |
 | Tier 3 — Operations | 4 | 18 | 13 | 5 |
-| Tier 4 — Groups | 1 | 9 | 2 | 7 |
-| **Total** | **14** | **67** | **45** | **22** |
+| Tier 4 — Groups | 1 | 9 | 3 | 6 |
+| **Total** | **14** | **67** | **46** | **21** |
 
 ---
 
@@ -208,3 +208,4 @@
 - [2026-12-21] — Product — **Groups / trips** specced. Independent Groups tab; in-group events reuse split but never SMS until group Send; one payment; live `/split/g/:token`; freeze when money moved. Docs: `docs/14-Groups.md`, ADR PA-19, Epic 14 (E14-S01–S09).
 - [2026-12-21] — E14-S01 — Groups schema (`20261221150000_groups.sql`), RLS + service-role write lock, Realtime on `groups`/`group_members`, shared `group.types.ts`. Applied on linked Supabase. Live AC: mismatched payer, duplicate member, category CHECK, client write lock.
 - [2026-12-21] — E14-S02 — Group CRUD APIs (`POST/GET/DELETE /groups`, manual members, `requireGroupAccess`). Join URL `/join/g/{token}` with no TTL. MEMBER_ON_EVENTS 409 with titles. No phones in JSON.
+- [2026-12-21] — E14-S03 — Group join: HTML `/join/g/:token` (OTP, no 24h TTL), app preview+POST, Universal Link `/join/g/` vs `/join/:token`. Duplicate 409. PII hashed. Docs 05/08.

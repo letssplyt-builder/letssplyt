@@ -75,7 +75,8 @@ export type RootStackParamList = {
   BiometricLock: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   AppJoin: { token: string };
-  AppJoined: { eventId: string; eventName: string };
+  GroupAppJoin: { token: string };
+  AppJoined: { eventId?: string; groupId?: string; eventName: string; kind?: 'event' | 'group' };
   AppLocked: { creatorName?: string; eventName?: string };
   LegalDocument: LegalDocumentScreenParams;
 };
