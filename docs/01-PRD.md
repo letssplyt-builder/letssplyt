@@ -96,6 +96,7 @@ These were explicitly considered and deferred:
 | pgvector / memory graph | Valid v2 feature but premature complexity for MVP. Schema includes the table so data accumulates for backfill. |
 | Corporate expense receipt export | Real use case (Type 7) but niche enough to defer without hurting core PMF. |
 | Tab mode / treat mode | Types 8 and 9 are real but not the primary pain point being solved. |
+| **Groups / trips (Epic 14)** | Independent of MVP dinners. Spec: `docs/14-Groups.md`, ADR PA-19. **Not** a Splitwise ledger — a closed trip container with deferred send. |
 
 ---
 
@@ -463,6 +464,7 @@ iOS and Android both prevent apps from silently sending SMS or WhatsApp messages
 - Cash-only participant type
 
 ### V2 (Post-PMF — 3 to 6 months)
+- **Groups / trips (Epic 14)** — separate Groups tab; organiser records many expenses silently; one SMS/link/payment when they Send. See `docs/14-Groups.md`. Multi-payer and members-adding-expenses are **later** than this epic.
 - Splitwise optional integration (contact developers@splitwise.com now)
 - Hybrid routing agent (A0) — Splitwise friends → API, others → WhatsApp/SMS
 - Settlement tracker agent (A4) — Stripe webhook-based auto-detection
