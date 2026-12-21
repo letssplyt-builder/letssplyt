@@ -1,6 +1,6 @@
 # LetsSplyt — Groups (Trips)
 
-**Status:** Accepted — E14-S01 schema landed; E14-S02 APIs in progress  
+**Status:** Accepted — E14-S01 schema + E14-S02 APIs landed; E14-S03 join in progress  
 **Date:** 2026-12-21  
 **Decided by:** Pawan  
 **Authoritative for:** Groups product rules, lifecycle, freeze/send, settlement grain, edge cases.  

@@ -75,3 +75,51 @@ export interface InGroupEventSummary {
   currency: string;
   created_at: string;
 }
+
+export type GroupListRole = 'creator' | 'member';
+
+export interface CreateGroupResponse {
+  id: string;
+  title: string;
+  status: GroupStatus;
+  currency: string;
+  join_url: string;
+}
+
+export interface GroupListItem {
+  id: string;
+  title: string;
+  status: GroupStatus;
+  currency: string;
+  created_at: string;
+  role: GroupListRole;
+}
+
+export interface GroupListResponse {
+  groups: GroupListItem[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface GroupRosterMember {
+  id: string;
+  display_name: string;
+  join_method: JoinMethod;
+  payment_status: GroupMemberPaymentStatus;
+  amount_owed: number | null;
+  is_organiser: boolean;
+}
+
+export interface GroupDetailResponse {
+  id: string;
+  title: string;
+  status: GroupStatus;
+  currency: string;
+  messages_sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+  members: GroupRosterMember[];
+  events: InGroupEventSummary[];
+  incomplete_events: Array<{ id: string; title: string }>;
+  join_url: string | null;
+}
