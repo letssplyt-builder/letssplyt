@@ -13,7 +13,7 @@
 
 ---
 
-## Apply order (38 migrations)
+## Apply order (39 migrations)
 
 Run from **repository root** (`letssplyt/`), not `supabase/`:
 
@@ -75,6 +75,7 @@ If CLI reports *"Found local migration files to be inserted before the last migr
 | 36 | `20260821120000_claim_participant_nudge.sql` | Settlement nudge | Atomic `claim_participant_nudge` RPC (48h cooldown before SMS) | `CREATE OR REPLACE FUNCTION` |
 | 37 | `20260825140000_nudge_links.sql` | Settlement nudge | `nudge_links` capability tokens for consolidated member/guest nudge SMS | `IF NOT EXISTS` + RLS deny-all |
 | 38 | `20260925120000_lock_client_writes_to_service_role.sql` | Security / RLS | Drop client write policies on financial tables; trigger-lock mutations to service role; protect `users` PII columns | `DROP POLICY IF EXISTS` + `CREATE OR REPLACE FUNCTION` |
+| 39 | `20261221150000_groups.sql` | E14-S01 | `groups`, `group_join_tokens`, `group_members`; `events.group_id` + `events.category`; in-group payer/currency trigger; service-role write lock; Realtime | `IF NOT EXISTS` + `DROP POLICY IF EXISTS` |
 
 ---
 
@@ -95,6 +96,7 @@ If CLI reports *"Found local migration files to be inserted before the last migr
 | Message preview/send with `breakdown_url` | #18 |
 | Settlement API (`settlement_log` writes) | #19, #20 |
 | `DELETE /events/:id` (pre-send hard delete) | #21 (service also deletes logs + guest_pii explicitly) |
+| Groups / trips (E14) | #39 |
 
 ---
 

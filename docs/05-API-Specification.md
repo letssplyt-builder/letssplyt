@@ -533,6 +533,179 @@ Sets `is_active = false` (soft delete). Does not hard-delete — needed for hist
 
 ---
 
+## Group Endpoints (E14)
+
+Independent of the Events tab. In-group expenses are `events` rows with `group_id` set; they are **not** returned by `GET /events` (E14-S05). Settlement grain is `group_members`. No raw phone numbers in any response. Join tokens have **no 24h TTL** (`expires_at` is NULL until Send deactivates the token).
+
+Authz: `requireGroupAccess('owner' | 'member')`. Owner = `groups.payer_id`. Member = `group_members.user_id` or owner.
+
+### POST `/groups`
+**Auth:** `[AUTH]`
+
+Create a group, auto-insert the organiser as a `group_member` (`join_method='qr_app'`), and issue a join token.
+
+**Request body:**
+```typescript
+{
+  title: string; // max 100 chars
+}
+```
+
+**Response `201`:**
+```typescript
+{
+  id: string;
+  title: string;
+  status: 'open';
+  currency: 'USD';
+  join_url: string; // https://{APP_DOMAIN}/join/g/{token}
+}
+```
+
+### GET `/groups`
+**Auth:** `[AUTH]`
+
+Groups the user created or joined. Never includes standalone events.
+
+**Query params:** `cursor` (optional), `limit` (default 20, max 50)
+
+**Response `200`:**
+```typescript
+{
+  groups: Array<{
+    id: string;
+    title: string;
+    status: 'open' | 'sent' | 'settled' | 'archived';
+    currency: string;
+    created_at: string;
+    role: 'creator' | 'member';
+  }>;
+  next_cursor: string | null;
+  has_more: boolean;
+}
+```
+
+### GET `/groups/:id`
+**Auth:** `[AUTH]` | owner or member
+
+Detailed group: roster (`display_name` only), in-group events, incomplete events. `join_url` is present only for the owner while a join token is active; members receive `join_url: null`.
+
+**Response `200`:**
+```typescript
+{
+  id: string;
+  title: string;
+  status: 'open' | 'sent' | 'settled' | 'archived';
+  currency: string;
+  messages_sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+  members: Array<{
+    id: string;
+    display_name: string;
+    join_method: 'qr_app' | 'qr_web' | 'manual_phone' | 'manual_name_only';
+    payment_status: string;
+    amount_owed: number | null;
+    is_organiser: boolean;
+  }>;
+  events: Array<{
+    id: string;
+    title: string;
+    category: string | null;
+    total_amount: number | null;
+    split_complete: boolean; // total_amount set and every participant has amount_owed
+    currency: string;
+    created_at: string;
+  }>;
+  incomplete_events: Array<{ id: string; title: string }>;
+  join_url: string | null;
+}
+```
+
+**Errors:** `403 FORBIDDEN` (stranger)
+
+### DELETE `/groups/:id`
+**Auth:** `[AUTH]` `[PAYER]` (group owner)
+
+Hard-deletes the group and cascaded in-group events when `messages_sent_at` is NULL.
+
+**Response `204`:** no body
+
+**Errors:**
+- `403 FORBIDDEN` — not owner
+- `409 GROUP_MESSAGES_ALREADY_SENT` — Send already happened
+
+### POST `/groups/:id/members/manual`
+**Auth:** `[AUTH]` `[PAYER]`
+
+Same PII rules as event manual add (`hashPhone` / `encrypt`). No “added to group” push in v1.
+
+**Request body:**
+```typescript
+{
+  display_name: string;
+  phone_e164?: string; // required when join_method is manual_phone; omitted for name-only
+  join_method: 'manual_phone' | 'manual_name_only';
+}
+```
+
+**Response `201`:** `{ id, display_name, join_method, payment_status }` — never includes phone fields.
+
+**Errors:** `409 DUPLICATE_PHONE`
+
+### DELETE `/groups/:id/members/:memberId`
+**Auth:** `[AUTH]` `[PAYER]`
+
+**Response `204`:** no body
+
+**Errors:**
+- `400 CANNOT_REMOVE_ORGANISER`
+- `409 MEMBER_ON_EVENTS` — `{ error: { code, message, details: { events: Array<{ id, title }> } } }`
+
+### GET `/join/g/:token`
+**Auth:** `[NO AUTH]` | **Built in:** E14-S03
+
+Server-rendered HTML join for a group/trip. Same OTP stack as event join (`otp.service.ts`, `OTP_DEV_BYPASS`). Token has **no 24h TTL** — only `group_join_tokens.is_active` (Send deactivates; Unlock reactivates). Success inserts `group_members` with `join_method='qr_web'` and `amount_owed=null`; it does **not** create `events.participants`. Duplicate join returns **409 `ALREADY_JOINED`**.
+
+Form posts to `/join/g/{token}/otp/request` and `/join/g/{token}/otp/verify` (aliases: `POST /join/g/:token`, `POST /join/g/:token/verify-otp`). CSRF cookie pattern matches event join.
+
+### GET `/groups/join/:token/preview`
+**Auth:** `[NO AUTH]` | **Built in:** E14-S03
+
+Lightweight preview for in-app group join (`GroupAppJoin`).
+
+**Response `200`:**
+```typescript
+{
+  groupName: string;
+  creatorName: string;
+  joinable: boolean; // true when token is_active
+  pageKind: "form" | "locked" | "not_found";
+}
+```
+
+### POST `/groups/join/:token`
+**Auth:** `[AUTH]` | **Built in:** E14-S03
+
+In-app join. Creates `group_members` with `join_method='qr_app'` and `user_id=req.user.id`. New member is on **zero** in-group events. `amount_owed` is null.
+
+**Response `201`:**
+```typescript
+{
+  groupId: string;
+  groupName: string;
+  amount_owed: null;
+  memberId: string;
+}
+```
+
+**Error codes:**
+- `GROUP_IS_LOCKED` 400 — token inactive (Send already happened)
+- `ALREADY_JOINED` 409 — user already a group member
+- `TOKEN_NOT_FOUND` 404 — invalid token
+
+---
+
 ## Event Endpoints
 
 ### GET `/events`
@@ -1943,7 +2116,8 @@ Delivery status callback for each message sent. Twilio calls this for `delivered
 |-------|---------|------|
 | `GET /privacy` | Privacy policy page | `[NO AUTH]` |
 | `GET /terms` | Terms of service page | `[NO AUTH]` |
-| `GET /join/:token` | Browser join invitation page | `[NO AUTH]` |
+| `GET /join/:token` | Browser join invitation page (event) | `[NO AUTH]` |
+| `GET /join/g/:token` | Browser join invitation page (group/trip; no 24h TTL) | `[NO AUTH]` |
 
 ## Infrastructure / Well-Known Endpoints
 
@@ -1986,6 +2160,18 @@ Android Digital Asset Links JSON. Required for App Links (Android). The backend 
 | POST | /users/me/handles | AUTH | — |
 | PATCH | /users/me/handles/:id | AUTH | — |
 | DELETE | /users/me/handles/:id | AUTH | — |
+| POST | /groups | AUTH | — |
+| GET | /groups | AUTH | — |
+| GET | /groups/:id | AUTH | — |
+| DELETE | /groups/:id | AUTH PAYER | — |
+| POST | /groups/:id/members/manual | AUTH PAYER | — |
+| DELETE | /groups/:id/members/:memberId | AUTH PAYER | — |
+| GET | /join/g/:token | NO AUTH | — |
+| POST | /join/g/:token | NO AUTH | — |
+| POST | /join/g/:token/otp/request | NO AUTH | 3/phone/10min, 20/IP/hr |
+| POST | /join/g/:token/otp/verify | NO AUTH | 3/phone/10min |
+| GET | /groups/join/:token/preview | NO AUTH | — |
+| POST | /groups/join/:token | AUTH | — |
 | GET | /events | AUTH | — |
 | POST | /events | AUTH | 20/user/hr |
 | GET | /events/:id | AUTH | — |

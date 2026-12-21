@@ -94,6 +94,7 @@ describe('AppJoinScreen', () => {
       expect(mockReplace).toHaveBeenCalledWith('AppJoined', {
         eventId: 'event-1',
         eventName: 'Friday Dinner',
+        kind: 'event',
       });
     });
   });
@@ -112,6 +113,45 @@ describe('AppJoinScreen', () => {
       expect(mockReplace).toHaveBeenCalledWith('AppLocked', {
         creatorName: 'Pawan',
         eventName: 'Friday Dinner',
+      });
+    });
+  });
+
+  it('group join uses group preview and join APIs', async () => {
+    const groupRoute = {
+      key: 'GroupAppJoin-1',
+      name: 'GroupAppJoin' as const,
+      params: { token: 'group-token-abc' },
+    };
+    jest.mocked(joinService.fetchGroupJoinPreview).mockResolvedValue({
+      groupName: 'Tahoe',
+      creatorName: 'Pawan',
+      joinable: true,
+      pageKind: 'form',
+    });
+    jest.mocked(joinService.appJoinGroup).mockResolvedValue({
+      groupId: 'group-1',
+      groupName: 'Tahoe',
+      amount_owed: null,
+      memberId: 'member-1',
+    });
+
+    render(<AppJoinScreen navigation={navigation} route={groupRoute} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Tahoe')).toBeTruthy();
+    });
+    expect(joinService.fetchGroupJoinPreview).toHaveBeenCalledWith('group-token-abc');
+    expect(joinService.fetchJoinPreview).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByLabelText('Join Tahoe as Alex'));
+
+    await waitFor(() => {
+      expect(joinService.appJoinGroup).toHaveBeenCalledWith('group-token-abc');
+      expect(mockReplace).toHaveBeenCalledWith('AppJoined', {
+        groupId: 'group-1',
+        eventName: 'Tahoe',
+        kind: 'group',
       });
     });
   });

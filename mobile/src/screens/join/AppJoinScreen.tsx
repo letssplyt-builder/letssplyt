@@ -12,7 +12,9 @@ import { useJoinStore } from '../../store/joinStore';
 import { useTheme } from '../../theme/ThemeContext';
 import type { Theme } from '../../theme/types';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'AppJoin'>;
+type Props =
+  | NativeStackScreenProps<RootStackParamList, 'AppJoin'>
+  | NativeStackScreenProps<RootStackParamList, 'GroupAppJoin'>;
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
@@ -65,6 +67,7 @@ export function AppJoinScreen({ navigation, route }: Props) {
   const { theme } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
   const { token } = route.params;
+  const isGroup = route.name === 'GroupAppJoin';
   const user = useAuthStore((state) => state.user);
   const [eventName, setEventName] = useState<string | null>(null);
   const [creatorName, setCreatorName] = useState<string | null>(null);
@@ -73,8 +76,8 @@ export function AppJoinScreen({ navigation, route }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    useJoinStore.getState().setPendingJoinToken(token);
-  }, [token]);
+    useJoinStore.getState().setPendingJoinToken(token, isGroup ? 'group' : 'event');
+  }, [isGroup, token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,18 +86,21 @@ export function AppJoinScreen({ navigation, route }: Props) {
       setLoading(true);
       setError(null);
       try {
-        const preview = await joinService.fetchJoinPreview(token);
+        const preview = isGroup
+          ? await joinService.fetchGroupJoinPreview(token)
+          : await joinService.fetchJoinPreview(token);
         if (cancelled) return;
 
+        const name = 'groupName' in preview ? preview.groupName : preview.eventName;
         if (!preview.joinable) {
           navigation.replace('AppLocked', {
             creatorName: preview.creatorName,
-            eventName: preview.eventName,
+            eventName: name,
           });
           return;
         }
 
-        setEventName(preview.eventName);
+        setEventName(name);
         setCreatorName(preview.creatorName);
       } catch (err) {
         if (cancelled) return;
@@ -112,17 +118,29 @@ export function AppJoinScreen({ navigation, route }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [navigation, token]);
+  }, [isGroup, navigation, token]);
 
   const handleJoin = useCallback(async () => {
     setJoining(true);
     setError(null);
     try {
+      if (isGroup) {
+        const result = await joinService.appJoinGroup(token);
+        useJoinStore.getState().clearPendingJoinToken();
+        navigation.replace('AppJoined', {
+          groupId: result.groupId,
+          eventName: result.groupName,
+          kind: 'group',
+        });
+        return;
+      }
+
       const result = await joinService.appJoinEvent(token);
       useJoinStore.getState().clearPendingJoinToken();
       navigation.replace('AppJoined', {
         eventId: result.eventId,
         eventName: result.eventName,
+        kind: 'event',
       });
     } catch (err) {
       const code = getApiErrorCode(err);
@@ -135,8 +153,10 @@ export function AppJoinScreen({ navigation, route }: Props) {
       }
       if (code === 'ALREADY_JOINED') {
         navigation.replace('AppJoined', {
-          eventId: '',
-          eventName: eventName ?? 'this event',
+          eventId: isGroup ? undefined : '',
+          groupId: isGroup ? '' : undefined,
+          eventName: eventName ?? (isGroup ? 'this trip' : 'this event'),
+          kind: isGroup ? 'group' : 'event',
         });
         return;
       }
@@ -148,7 +168,7 @@ export function AppJoinScreen({ navigation, route }: Props) {
     } finally {
       setJoining(false);
     }
-  }, [creatorName, eventName, navigation, token]);
+  }, [creatorName, eventName, isGroup, navigation, token]);
 
   const displayName = user?.display_name ?? 'you';
 
@@ -185,7 +205,9 @@ export function AppJoinScreen({ navigation, route }: Props) {
             Hosted by {creatorName ?? 'someone'}
           </Text>
           <Text style={styles.body}>
-            Tap join to join this event. The organiser will see you in real time.
+            {isGroup
+              ? 'Tap join to join this trip. The organiser will see you in real time.'
+              : 'Tap join to join this event. The organiser will see you in real time.'}
           </Text>
         </FadeSlideIn>
       )}

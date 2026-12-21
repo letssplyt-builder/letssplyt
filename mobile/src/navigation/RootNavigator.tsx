@@ -35,6 +35,7 @@ export function RootNavigator() {
   const needsPaymentHandlePrompt = useAuthStore((state) => state.needsPaymentHandlePrompt);
   const pendingBiometricOptIn = useAuthStore((state) => state.pendingBiometricOptIn);
   const pendingJoinToken = useJoinStore((state) => state.pendingJoinToken);
+  const pendingJoinKind = useJoinStore((state) => state.pendingJoinKind);
   const initAuthListener = useAuthStore((state) => state.initAuthListener);
   const bootstrapFromStorage = useAuthStore((state) => state.bootstrapFromStorage);
 
@@ -70,12 +71,13 @@ export function RootNavigator() {
         pendingJoinToken,
         needsPushPermission,
         needsPaymentHandlePrompt,
+        pendingJoinKind,
       );
       navigationRef.reset({
         index: 0,
         routes: [
-          route === 'AppJoin' && pendingJoinToken
-            ? { name: 'AppJoin', params: { token: pendingJoinToken } }
+          (route === 'AppJoin' || route === 'GroupAppJoin') && pendingJoinToken
+            ? { name: route, params: { token: pendingJoinToken } }
             : { name: route },
         ],
       });
@@ -93,14 +95,17 @@ export function RootNavigator() {
     showLockScreen,
     pendingBiometricOptIn,
     pendingJoinToken,
+    pendingJoinKind,
     needsPushPermission,
     needsPaymentHandlePrompt,
   ]);
 
   useEffect(() => {
     if (!isAuthenticated || !pendingJoinToken || !navigationRef.isReady()) return;
-    navigationRef.navigate('AppJoin', { token: pendingJoinToken });
-  }, [isAuthenticated, pendingJoinToken]);
+    navigationRef.navigate(pendingJoinKind === 'group' ? 'GroupAppJoin' : 'AppJoin', {
+      token: pendingJoinToken,
+    });
+  }, [isAuthenticated, pendingJoinKind, pendingJoinToken]);
 
   const initialRouteName = showLockScreen
     ? 'BiometricLock'
@@ -110,6 +115,7 @@ export function RootNavigator() {
           pendingJoinToken,
           needsPushPermission,
           needsPaymentHandlePrompt,
+          pendingJoinKind,
         )
       : pendingJoinToken
         ? 'PhoneEntry'
@@ -146,7 +152,20 @@ export function RootNavigator() {
         <RootStack.Screen
           name="AppJoin"
           component={AppJoinScreen}
-          initialParams={pendingJoinToken ? { token: pendingJoinToken } : undefined}
+          initialParams={
+            pendingJoinToken && pendingJoinKind !== 'group'
+              ? { token: pendingJoinToken }
+              : undefined
+          }
+        />
+        <RootStack.Screen
+          name="GroupAppJoin"
+          component={AppJoinScreen}
+          initialParams={
+            pendingJoinToken && pendingJoinKind === 'group'
+              ? { token: pendingJoinToken }
+              : undefined
+          }
         />
         <RootStack.Screen name="AppJoined" component={AppJoinedScreen} />
         <RootStack.Screen name="AppLocked" component={AppLockedScreen} />

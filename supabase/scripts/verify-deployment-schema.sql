@@ -53,7 +53,8 @@ WITH expected AS (
     '20260705160000',
     '20260821120000',
     '20260825140000',
-    '20260925120000'
+    '20260925120000',
+    '20261221150000'
   ]) AS version
 ),
 applied AS (
@@ -77,7 +78,9 @@ WITH expected AS (
     'tax_amount',
     'tip_amount',
     'total_amount',
-    'split_mode'
+    'split_mode',
+    'group_id',
+    'category'
   ]) AS column_name
 )
 SELECT
@@ -196,4 +199,20 @@ SELECT
     SELECT 1 FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'reject_client_row_mutation'
+  ) THEN 'ok' ELSE 'MISSING FUNCTION' END AS status;
+
+-- ─── Groups (E14-S01) ───────────────────────────────────────────────────────
+SELECT
+  t.table_name,
+  CASE WHEN c.table_name IS NOT NULL THEN 'ok' ELSE 'MISSING TABLE' END AS status
+FROM (VALUES ('groups'), ('group_join_tokens'), ('group_members')) AS t(table_name)
+LEFT JOIN information_schema.tables c
+  ON c.table_schema = 'public' AND c.table_name = t.table_name;
+
+SELECT
+  'enforce_in_group_event_matches_group' AS check_name,
+  CASE WHEN EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'enforce_in_group_event_matches_group'
   ) THEN 'ok' ELSE 'MISSING FUNCTION' END AS status;

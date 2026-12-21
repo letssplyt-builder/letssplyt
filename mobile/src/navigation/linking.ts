@@ -2,38 +2,32 @@ import type { LinkingOptions } from '@react-navigation/native';
 import * as Linking from 'expo-linking';
 import { useAuthStore } from '../store/authStore';
 import { useJoinStore } from '../store/joinStore';
+import { parseJoinPath } from './joinDeepLink';
 import { navigationRef } from './navigationRef';
 import type { RootStackParamList } from './types';
 
 const APP_DOMAIN = process.env.EXPO_PUBLIC_APP_DOMAIN ?? 'letssplyt.com';
 
-function extractJoinToken(url: string): string | null {
+function extractJoinFromUrl(url: string) {
   try {
     const parsed = Linking.parse(url);
-    const path = parsed.path ?? '';
-    const match = path.match(/^\/?join\/([^/?#]+)/);
-    if (match?.[1]) return decodeURIComponent(match[1]);
-
-    const hostname = parsed.hostname ?? '';
-    if (hostname && path.startsWith('join/')) {
-      const segment = path.replace(/^join\//, '').split('/')[0];
-      return segment ? decodeURIComponent(segment) : null;
-    }
+    return parseJoinPath(parsed.path ?? '');
   } catch {
     return null;
   }
-  return null;
 }
 
 function handleJoinDeepLink(url: string): string | null {
-  const token = extractJoinToken(url);
-  if (!token) return url;
+  const parsed = extractJoinFromUrl(url);
+  if (!parsed) return url;
 
-  useJoinStore.getState().setPendingJoinToken(token);
+  const { token, kind } = parsed;
+  useJoinStore.getState().setPendingJoinToken(token, kind);
 
+  const screen = kind === 'group' ? 'GroupAppJoin' : 'AppJoin';
   const isAuthenticated = Boolean(useAuthStore.getState().session?.access_token);
   if (isAuthenticated && navigationRef.isReady()) {
-    navigationRef.navigate('AppJoin', { token });
+    navigationRef.navigate(screen, { token });
     return url;
   }
 
@@ -54,12 +48,18 @@ export const linking: LinkingOptions<RootStackParamList> = {
   ],
   config: {
     screens: {
+      GroupAppJoin: 'join/g/:token',
       AppJoin: 'join/:token',
       MainTabs: {
         screens: {
           EventsTab: {
             screens: {
               EventDetail: 'events/:eventId',
+            },
+          },
+          GroupsTab: {
+            screens: {
+              GroupDetail: 'groups/:groupId',
             },
           },
         },

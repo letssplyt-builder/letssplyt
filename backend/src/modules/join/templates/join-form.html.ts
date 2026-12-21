@@ -12,6 +12,9 @@ export function renderJoinFormPage(input: {
   displayName?: string;
   countryDial?: string;
   phoneNational?: string;
+  /** Default `/join/{token}` — groups use `/join/g/{token}`. */
+  formActionBase?: string;
+  hostLine?: string;
 }): string {
   const base = (input.appBaseUrl ?? '').replace(/\/$/, '');
   const termsUrl = `${base}/terms.html`;
@@ -21,6 +24,8 @@ export function renderJoinFormPage(input: {
     return `<option value="${escapeHtml(country.dial)}"${selected}>${escapeHtml(country.label)}</option>`;
   }).join('');
 
+  const formActionBase = input.formActionBase ?? `/join/${input.token}`;
+  const hostLine = input.hostLine ?? `${input.payerName} invited you to split the bill`;
   const errorBlock = input.errorMessage
     ? `<div class="error">${escapeHtml(input.errorMessage)}</div>`
     : '';
@@ -39,13 +44,13 @@ export function renderJoinFormPage(input: {
       <div class="logo-row"><div class="logo-icon">✦</div><div class="logo-text">LetsSplyt</div></div>
       <div class="invite-badge">You're invited</div>
       <h1 class="event-name">${escapeHtml(input.eventTitle)}</h1>
-      <p class="host">${escapeHtml(input.payerName)} invited you to split the bill</p>
+      <p class="host">${escapeHtml(hostLine)}</p>
     </div>
     <div class="body">
       <h2 class="title">Join the group</h2>
       <p class="subtitle">Enter your name and phone number. No app download required.</p>
       ${errorBlock}
-      <form method="post" action="/join/${escapeHtml(input.token)}/otp/request">
+      <form method="post" action="${escapeHtml(formActionBase)}/otp/request">
         <input type="hidden" name="csrf_token" value="${escapeHtml(input.csrfToken)}">
         <div class="field">
           <label class="label" for="display_name">Your name</label>

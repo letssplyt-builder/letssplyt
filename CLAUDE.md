@@ -130,6 +130,8 @@ letssplyt/
 | `docs/09-Security-And-Privacy.md` | PII model, encryption implementations |
 | `docs/10-Engineering-Operations.md` | CI/CD, EAS builds, local startup, monitoring |
 | `docs/12-Build-Sequence.md` | **YOUR BUILD GUIDE** — stories with prompts, acceptance criteria, tests |
+| `docs/14-Groups.md` | **Groups/trips product spec** — decisions, rationale, schema, edge cases (Epic 14) |
+| `docs/adr/PA-19-groups-as-independent-entity.md` | Why Groups ≠ Events tab and ≠ Splitwise ledger |
 | `prototype/` | HTML mockups — match visual design for every screen |
 
 ---

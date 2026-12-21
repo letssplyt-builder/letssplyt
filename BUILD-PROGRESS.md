@@ -1,7 +1,9 @@
 # LetsSplyt — Build Progress
 **Project:** LetsSplyt mobile bill-splitting app
-**Last updated:** 2026-09-26
-**Current story:** E12-S04 — End-to-End Test Suite (Maestro)
+**Last updated:** 2026-12-21
+**Current story:** E14-S05 — In-group events (subset, category, no lock, no send, hidden from Events)
+
+> E14-S04 confirmed. Do not mark E14-S05 `[x]` until Pawan confirms. E12-S04 / E13 remain unchecked.
 
 > **AI:** Read this file at the start of every session to know where we left off.
 > Find the first `[ ]` story below and build it. After Pawan confirms it's done, change `[ ]` to `[x]` and add the date.
@@ -95,12 +97,29 @@
 - [x] E12-S03 — EAS Build Configuration + CI/CD Completion (2026-06-09)
 - [ ] E12-S04 — End-to-End Test Suite (Maestro)
 
-### Epic 13: AI Eval Framework (last epic — after E12)
+### Epic 13: AI Eval Framework (after E12; independent of E14)
 - [ ] E13-S01 — Eval runner infrastructure (`eval:all`, provider flags, report)
 - [ ] E13-S02 — A1 golden dataset (45+ receipts) + Evals 1–6
 - [ ] E13-S03 — A2 golden dataset + eval suite
 - [ ] E13-S04 — A3 golden dataset + LLM-judge evals
 - [ ] E13-S05 — CI eval jobs + deployment gate
+
+---
+
+## TIER 4 — Groups / trips
+
+> Spec: `docs/14-Groups.md`. ADR: PA-19. Opened 2026-12-21. Build one story at a time; wait for Pawan to confirm before `[x]`.
+
+### Epic 14: Groups (independent of Events tab)
+- [x] E14-S01 — Groups schema, RLS, shared types (2026-12-21)
+- [x] E14-S02 — Group CRUD + join tokens + member APIs (2026-12-21)
+- [x] E14-S03 — Group join (web + app + deep links, no 24h TTL) (2026-12-21)
+- [x] E14-S04 — Groups tab + QR + live roster + member detailed view (2026-12-21)
+- [ ] E14-S05 — In-group events (subset, category, no lock, no send, hidden from Events)
+- [ ] E14-S06 — Group Send + hosted `/split/g/:token` + prior-outstanding includes groups
+- [ ] E14-S07 — Unlock, live page, send-required for new members only
+- [ ] E14-S08 — Group settlement, dispute+reason, freeze, dashboard rows, Pay all
+- [ ] E14-S09 — smoke:groups + §12 edge-case regression pack
 
 ---
 
@@ -111,7 +130,8 @@
 | Tier 1 — Foundation | 4 | 16 | 16 | 0 |
 | Tier 2 — Core Flow | 5 | 24 | 20 | 4 |
 | Tier 3 — Operations | 4 | 18 | 13 | 5 |
-| **Total** | **13** | **58** | **43** | **15** |
+| Tier 4 — Groups | 1 | 9 | 4 | 5 |
+| **Total** | **14** | **67** | **47** | **20** |
 
 ---
 
@@ -184,3 +204,9 @@
 - [2026-09-26] — Ops/docs — Staging Telnyx is live: `SMS_PROVIDER=telnyx`, OTP and payment SMS delivering to all US numbers tested. Production will **reuse the same Telnyx sender** (no second number, no mandatory 10DLC unless that number is a local long-code). Remaining SMS items are portal registration confirm, webhook cutover, STOP/START from a handset, and the live smoke script — not “SMS cannot send.” Docs: BUILD-PROGRESS Telnyx checklist, Telnyx-Setup-Guide, 06-Integration-Contracts, 11-Setup-Guide §3.4/§4.6.
 - [2026-09-26] — Ops — **Staging soak completed** (at least 10 real events on staging). Setup guide Part 4 gate cleared.
 - [2026-09-26] — Legal — Privacy Policy and Terms updated: Telnyx as SMS provider, camera/contacts permissions, Play Data Safety table, canonical URLs `https://letssplyt.com/privacy.html` and `/terms.html`. Run `cd mobile && npm run sync:legal-docs` after further legal edits.
+- [2026-10-14] — Ops — Android-first production pipeline in repo: `.github/workflows/deploy-production.yml` (backend on `main` + manual dispatch), `.github/workflows/eas-production.yml` (Android AAB only). Production EAS drops `expo-dev-client`, autoIncrements Android versionCode, submits to Play `internal` as draft. Redis required at boot in staging/production. Play listing, Doppler production, Railway, and Expo production env vars remain operator setup.
+- [2026-12-21] — Product — **Groups / trips** specced. Independent Groups tab; in-group events reuse split but never SMS until group Send; one payment; live `/split/g/:token`; freeze when money moved. Docs: `docs/14-Groups.md`, ADR PA-19, Epic 14 (E14-S01–S09).
+- [2026-12-21] — E14-S01 — Groups schema (`20261221150000_groups.sql`), RLS + service-role write lock, Realtime on `groups`/`group_members`, shared `group.types.ts`. Applied on linked Supabase. Live AC: mismatched payer, duplicate member, category CHECK, client write lock.
+- [2026-12-21] — E14-S02 — Group CRUD APIs (`POST/GET/DELETE /groups`, manual members, `requireGroupAccess`). Join URL `/join/g/{token}` with no TTL. MEMBER_ON_EVENTS 409 with titles. No phones in JSON.
+- [2026-12-21] — E14-S03 — Group join: HTML `/join/g/:token` (OTP, no 24h TTL), app preview+POST, Universal Link `/join/g/` vs `/join/:token`. Duplicate 409. PII hashed. Docs 05/08.
+- [2026-12-21] — E14-S04 — Groups tab (Dashboard | Events | Groups | Settings). List/create/detail. Owner QR `/join/g/` until Send; Realtime roster; member read-only; incomplete badge. No push on add.
