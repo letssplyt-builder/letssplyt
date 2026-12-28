@@ -193,7 +193,6 @@ export function MemberDetailScreen({ navigation, route }: Props) {
     if (!memberDetail) return [];
     return memberDetail.outstanding.filter(
       (row) =>
-        row.kind !== 'group' &&
         row.direction === 'i_owe' &&
         (row.payment_status === 'pending' || row.payment_status === 'disputed'),
     );
@@ -202,10 +201,7 @@ export function MemberDetailScreen({ navigation, route }: Props) {
   const owedToMePending = useMemo(() => {
     if (!memberDetail) return [];
     return memberDetail.outstanding.filter(
-      (row) =>
-        row.kind !== 'group' &&
-        row.direction === 'owed_to_me' &&
-        row.payment_status === 'pending',
+      (row) => row.direction === 'owed_to_me' && row.payment_status === 'pending',
     );
   }, [memberDetail]);
 
@@ -225,20 +221,24 @@ export function MemberDetailScreen({ navigation, route }: Props) {
   const payAllContext = useMemo(() => {
     if (iOweOutstanding.length === 0) return null;
 
+    const eventOutstanding = iOweOutstanding.filter((row) => row.kind !== 'group');
+    const groupOutstanding = iOweOutstanding.filter((row) => row.kind === 'group');
     const ledgerForEvents = iOweRows.filter((row) =>
-      iOweOutstanding.some((outstanding) => outstanding.event_id === row.event_id),
+      eventOutstanding.some((outstanding) => outstanding.event_id === row.event_id),
     );
     const firstLedger = ledgerForEvents[0];
-    const totalFromLedger = ledgerForEvents.reduce(
+    const eventTotalFromLedger = ledgerForEvents.reduce(
       (sum, row) => sum + row.amount_minor_units,
       0,
     );
-    const totalFromDetail = iOweOutstanding.reduce((sum, row) => sum + row.amount, 0);
+    const eventTotalFromDetail = eventOutstanding.reduce((sum, row) => sum + row.amount, 0);
+    const groupTotal = groupOutstanding.reduce((sum, row) => sum + row.amount, 0);
+    const eventTotal = eventTotalFromLedger > 0 ? eventTotalFromLedger : eventTotalFromDetail;
     const payerName =
       firstLedger?.payer_display_name ?? memberDetail?.counterparty.display_name ?? 'Organiser';
 
     return {
-      amount: totalFromLedger > 0 ? totalFromLedger : totalFromDetail,
+      amount: eventTotal + groupTotal,
       currency: firstLedger?.currency ?? memberDetail?.currency ?? 'USD',
       payerDisplayName: payerName,
       handles: firstLedger?.creator_payment_handles ?? [],
@@ -305,10 +305,10 @@ export function MemberDetailScreen({ navigation, route }: Props) {
 
   const confirmMarkAllPaid = () => {
     if (!memberDetail || owedToMePending.length === 0) return;
-    const eventLabel = owedToMePending.length === 1 ? 'event' : 'events';
+    const paymentLabel = owedToMePending.length === 1 ? 'payment' : 'payments';
     Alert.alert(
       'Mark all paid?',
-      `Mark ${owedToMePending.length} ${eventLabel} paid for ${memberDetail.counterparty.display_name}? Total ${formatMoney(markAllPaidTotal, memberDetail.currency)}.`,
+      `Mark ${owedToMePending.length} ${paymentLabel} paid for ${memberDetail.counterparty.display_name}? Total ${formatMoney(markAllPaidTotal, memberDetail.currency)}.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Mark paid', onPress: () => void submitMarkAllPaid() },

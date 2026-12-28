@@ -399,7 +399,7 @@ Powers the Home dashboard **Members** and **Guests** toggles. All amounts in USD
 ```
 
 **Net calculation (per registered counterparty):**
-`net = Σ(amount_owed where viewer is payer and counterparty is participant) − Σ(amount_owed where counterparty is payer and viewer is participant)`, counting only direct payer↔participant links. If `net > 0` → `owe_you`. If `net < 0` → `you_owe`. If `net === 0` → **omit** from both arrays.
+`net = Σ(standalone event amount_owed where viewer is payer and counterparty is participant) + Σ(group_members.amount_owed where viewer is group organiser) − Σ(standalone event amount_owed where counterparty is payer and viewer is participant) − Σ(group_members.amount_owed where counterparty is group organiser and viewer is a member)`. In-group `events.group_id` participant rows are **not** counted (settlement grain is the group). If `net > 0` → `owe_you`. If `net < 0` → `you_owe`. If `net === 0` → **omit** from both arrays.
 
 **Response `200` when `kind=guests`:**
 ```typescript
@@ -409,7 +409,8 @@ Powers the Home dashboard **Members** and **Guests** toggles. All amounts in USD
     kind: "phone" | "name_only";
     display_name: string;
     amount_minor_units: number;     // total outstanding to viewer (viewer is always payer)
-    event_id?: string;              // name_only only — for direct navigation to Event Detail
+    event_id?: string;              // name_only event — Event Detail
+    group_id?: string;              // name_only group — Group Detail
     participant_id?: string;        // name_only only
   }>;
 }
@@ -2107,7 +2108,7 @@ One-tap actions across **all direct outstanding participant rows** for a registe
 #### POST `/settlement/member/:userId/self-report-all`
 **Auth:** `[AUTH]` | **Participant** owes counterparty `:userId`
 
-**Net settlement alias** (`memberNetSettle`): offsets mutual `owed_to_me` rows via `payerConfirmOffset`, then self-reports all `i_owe` rows (`pending`/`disputed` → `confirmed`). Requires `payment_method` when net amount owed to counterparty is negative.
+**Net settlement alias** (`memberNetSettle`): offsets mutual `owed_to_me` rows via `payerConfirmOffset` / `payerConfirmGroupOffset`, then self-reports all `i_owe` rows (`pending`/`disputed` → `confirmed`) on **standalone events and groups**. Requires `payment_method` when net amount owed to counterparty is negative.
 
 **Request body:** same as per-event self-report (`payment_method`, optional `note`).
 
@@ -2116,7 +2117,8 @@ One-tap actions across **all direct outstanding participant rows** for a registe
 {
   updated_count: number;
   results: Array<{
-    event_id: string;
+    event_id: string | null;
+    group_id?: string | null;
     participant_id: string;
     payment_status: "confirmed";
   }>;
@@ -2152,7 +2154,7 @@ Bulk `confirmed` or `self_reported` → `disputed` for all `owed_to_me` rows (in
 #### POST `/settlement/member/:userId/mark-paid-all`
 **Auth:** `[AUTH]` | `[PAYER]`
 
-Bulk mark paid for every `pending` `owed_to_me` row (`payer_marked` → `confirmed`).
+Bulk mark paid for every `pending` `owed_to_me` row (`payer_marked` → `confirmed`), including **group** shares (`group_members` only — does not flip in-group `participants.payment_status`). Unsent groups (`GROUP_NOT_SENT`) are skipped.
 
 **Request body:** `{ payment_method: "cash" | "zelle" | "bank_transfer" | "other"; note?: string }`
 
@@ -2161,7 +2163,12 @@ Bulk mark paid for every `pending` `owed_to_me` row (`payer_marked` → `confirm
 {
   updated_count: number;
   events_fully_settled: string[];
-  results: Array<{ event_id: string; participant_id: string; payment_status: "confirmed" }>;
+  results: Array<{
+    event_id: string | null;
+    group_id?: string | null;
+    participant_id: string;
+    payment_status: "confirmed";
+  }>;
 }
 ```
 

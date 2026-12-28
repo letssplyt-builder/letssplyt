@@ -17,6 +17,7 @@ export async function getOwedToMe(userId: string): Promise<OwedToMeResponse> {
     .from('events')
     .select('id, title, currency')
     .eq('payer_id', userId)
+    .is('group_id', null)
     .is('deleted_at', null);
 
   if (eventsError) {
@@ -117,6 +118,7 @@ export async function getIOwe(userId: string): Promise<IOweResponse> {
     .select('id, title, currency, payer_id')
     .in('id', eventIds)
     .neq('payer_id', userId)
+    .is('group_id', null)
     .is('deleted_at', null);
 
   if (eventsError) {

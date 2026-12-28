@@ -11,16 +11,6 @@ import {
   netAmountForMember,
 } from './member-net-balances';
 
-interface ParticipantOwedRow {
-  id: string;
-  event_id: string;
-  display_name: string;
-  amount_owed: number | null;
-  payment_status: string;
-  guest_pii_token: string | null;
-  join_method: string;
-}
-
 async function fetchUserProfiles(
   userIds: string[],
 ): Promise<Map<string, { display_name: string; avatar_colour: string }>> {
@@ -83,27 +73,93 @@ export async function getMemberCounterparties(viewerId: string): Promise<Members
   return { owe_you: oweYou, you_owe: youOwe };
 }
 
-export async function getGuestCounterparties(viewerId: string): Promise<GuestsCounterpartiesResponse> {
-  const createdEventIds = await fetchCreatedEventIds(viewerId);
-  if (createdEventIds.length === 0) {
-    return { guests: [] };
-  }
+interface GuestOwedRow {
+  id: string;
+  display_name: string;
+  amount_owed: number;
+  guest_pii_token: string | null;
+  join_method: string;
+  event_id?: string;
+  group_id?: string;
+}
 
-  const { data: guestParticipants, error: participantsError } = await supabaseAdmin
-    .from('participants')
-    .select('id, event_id, display_name, amount_owed, payment_status, guest_pii_token, join_method')
-    .in('event_id', createdEventIds)
-    .is('user_id', null);
+async function loadOwnedGroupIds(viewerId: string): Promise<string[]> {
+  const { data, error } = await supabaseAdmin
+    .from('groups')
+    .select('id')
+    .eq('payer_id', viewerId)
+    .is('deleted_at', null);
 
-  if (participantsError) {
+  if (error) {
     throw new AppError('COUNTERPARTIES_FETCH_FAILED', 'Could not load guest counterparties', 500);
   }
 
-  const outstandingGuests = (guestParticipants ?? []).filter((row) => {
-    const status = row.payment_status as string;
-    const amount = row.amount_owed as number | null;
-    return isOutstandingPaymentStatus(status) && amount !== null && amount > 0;
-  }) as ParticipantOwedRow[];
+  return (data ?? []).map((row) => row.id as string);
+}
+
+function isOutstandingOwed(status: string, amount: number | null): amount is number {
+  return isOutstandingPaymentStatus(status) && amount !== null && amount > 0;
+}
+
+export async function getGuestCounterparties(viewerId: string): Promise<GuestsCounterpartiesResponse> {
+  const createdEventIds = await fetchCreatedEventIds(viewerId);
+  const ownedGroupIds = await loadOwnedGroupIds(viewerId);
+
+  const outstandingGuests: GuestOwedRow[] = [];
+
+  if (createdEventIds.length > 0) {
+    const { data: guestParticipants, error: participantsError } = await supabaseAdmin
+      .from('participants')
+      .select('id, event_id, display_name, amount_owed, payment_status, guest_pii_token, join_method')
+      .in('event_id', createdEventIds)
+      .is('user_id', null);
+
+    if (participantsError) {
+      throw new AppError('COUNTERPARTIES_FETCH_FAILED', 'Could not load guest counterparties', 500);
+    }
+
+    for (const row of guestParticipants ?? []) {
+      const amount = row.amount_owed as number | null;
+      if (!isOutstandingOwed(row.payment_status as string, amount)) continue;
+      outstandingGuests.push({
+        id: row.id as string,
+        display_name: row.display_name as string,
+        amount_owed: amount,
+        guest_pii_token: (row.guest_pii_token as string | null) ?? null,
+        join_method: row.join_method as string,
+        event_id: row.event_id as string,
+      });
+    }
+  }
+
+  if (ownedGroupIds.length > 0) {
+    const { data: groupGuests, error: groupError } = await supabaseAdmin
+      .from('group_members')
+      .select('id, group_id, display_name, amount_owed, payment_status, guest_pii_token, join_method')
+      .in('group_id', ownedGroupIds)
+      .is('user_id', null);
+
+    if (groupError) {
+      throw new AppError('COUNTERPARTIES_FETCH_FAILED', 'Could not load guest counterparties', 500);
+    }
+
+    for (const row of groupGuests ?? []) {
+      const amount = row.amount_owed as number | null;
+      if (!isOutstandingOwed(row.payment_status as string, amount)) continue;
+      outstandingGuests.push({
+        id: row.id as string,
+        display_name: row.display_name as string,
+        amount_owed: amount,
+        guest_pii_token: (row.guest_pii_token as string | null) ?? null,
+        join_method: row.join_method as string,
+        group_id: row.group_id as string,
+      });
+    }
+  }
+
+  if (outstandingGuests.length === 0) {
+    return { guests: [] };
+  }
 
   const guestTokens = outstandingGuests
     .map((row) => row.guest_pii_token)
@@ -133,7 +189,7 @@ export async function getGuestCounterparties(viewerId: string): Promise<GuestsCo
   const guests: GuestsCounterpartiesResponse['guests'] = [];
 
   for (const row of outstandingGuests) {
-    const amount = row.amount_owed as number;
+    const amount = row.amount_owed;
     const token = row.guest_pii_token;
     const phoneHash = token ? phoneHashByToken.get(token) : undefined;
 
@@ -156,7 +212,8 @@ export async function getGuestCounterparties(viewerId: string): Promise<GuestsCo
         kind: 'name_only',
         display_name: row.display_name,
         amount,
-        event_id: row.event_id as string,
+        event_id: row.event_id,
+        group_id: row.group_id,
         participant_id: row.id,
       });
     }

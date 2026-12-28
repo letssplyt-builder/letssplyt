@@ -122,6 +122,46 @@ describe('MemberDetailScreen', () => {
     });
   });
 
+  it('shows Mark all paid when only a group share is outstanding', async () => {
+    useSettlementStore.setState({
+      memberDetail: {
+        counterparty: {
+          user_id: 'member-1',
+          display_name: 'Jordan',
+          avatar_colour: '#4F46E5',
+        },
+        net_amount: 80,
+        outstanding: [
+          {
+            kind: 'group',
+            event_id: null,
+            group_id: 'group-1',
+            event_title: 'Tahoe',
+            event_date: '2026-12-21T00:00:00.000Z',
+            participant_id: 'gm-1',
+            amount: 80,
+            direction: 'owed_to_me',
+            payment_status: 'pending',
+            can_nudge: false,
+          },
+        ],
+        history: [],
+      },
+      isLoadingDetail: false,
+      loadMemberDetail: jest.fn(async () => {}),
+      clearDetail: jest.fn(),
+    } as never);
+
+    render(
+      <MemberDetailScreen
+        navigation={createHomeNavigationMock() as never}
+        route={{ key: 'MemberDetail-1', name: 'MemberDetail', params: { userId: 'member-1' } }}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByLabelText('Mark all paid')).toBeTruthy());
+  });
+
   it('shows Nudge when the member can still be reminded', async () => {
     render(
       <MemberDetailScreen

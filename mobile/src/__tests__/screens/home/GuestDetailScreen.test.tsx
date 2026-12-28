@@ -247,7 +247,7 @@ describe('GuestDetailScreen', () => {
     });
     expect(Alert.alert).toHaveBeenCalledWith(
       'Mark all paid?',
-      'Mark 2 events paid for Sam Guest? Total $30.00.',
+      'Mark 2 payments paid for Sam Guest? Total $30.00.',
       expect.any(Array),
     );
   });

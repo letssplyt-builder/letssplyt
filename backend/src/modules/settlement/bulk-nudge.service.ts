@@ -75,12 +75,20 @@ export async function nudgeGuestOutstanding(
 ): Promise<ConsolidatedNudgeResult> {
   const detail = await getGuestDetail(payerId, phoneHash);
   const pending = detail.outstanding.filter((row) => row.payment_status === 'pending');
-  const nudgeable = pending.filter((row) => row.can_nudge === true);
+  const nudgeable = pending.filter(
+    (row) => row.can_nudge === true && row.kind !== 'group' && Boolean(row.event_id),
+  );
   assertNudgeTargets(pending, nudgeable);
 
   return sendConsolidatedNudge({
     payerId,
-    candidates: nudgeable,
+    candidates: nudgeable.map((row) => ({
+      event_id: row.event_id as string,
+      event_title: row.event_title,
+      participant_id: row.participant_id,
+      amount: row.amount,
+      payment_status: row.payment_status,
+    })),
     guestPhoneHash: phoneHash,
     fallbackDisplayName: detail.display_name,
   });

@@ -18,6 +18,7 @@ export interface GuestCounterpartyRow {
   display_name: string;
   amount: number;
   event_id?: string;
+  group_id?: string;
   participant_id?: string;
 }
 
@@ -47,6 +48,12 @@ export function isStandaloneCounterpartyRow(
   return row.kind !== 'group' && Boolean(row.event_id) && Boolean(row.participant_id);
 }
 
+export function isGroupCounterpartyRow(
+  row: CounterpartyEventRow,
+): row is CounterpartyEventRow & { group_id: string; participant_id: string } {
+  return row.kind === 'group' && Boolean(row.group_id) && Boolean(row.participant_id);
+}
+
 export interface MemberDetailResponse {
   counterparty: {
     user_id: string;
@@ -64,7 +71,9 @@ export interface GuestDetailResponse {
   amount: number;
   currency: 'USD';
   outstanding: Array<{
-    event_id: string;
+    kind?: 'event' | 'group';
+    event_id: string | null;
+    group_id?: string | null;
     event_title: string;
     amount: number;
     payment_status: string;
@@ -73,7 +82,9 @@ export interface GuestDetailResponse {
     last_nudged_at?: string | null;
   }>;
   history: Array<{
-    event_id: string;
+    kind?: 'event' | 'group';
+    event_id: string | null;
+    group_id?: string | null;
     event_title: string;
     amount: number;
     payment_status: string;
