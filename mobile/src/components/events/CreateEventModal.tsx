@@ -13,6 +13,11 @@ interface CreateEventModalProps {
   onTitleChange: (value: string) => void;
   onClose: () => void;
   onCreate: () => void;
+  heading?: string;
+  titleLabel?: string;
+  placeholder?: string;
+  ctaLabel?: string;
+  dismissLabel?: string;
 }
 
 function makeStyles(theme: Theme) {
@@ -71,6 +76,11 @@ export function CreateEventModal({
   onTitleChange,
   onClose,
   onCreate,
+  heading = 'New event',
+  titleLabel = 'Event title',
+  placeholder = 'Friday Dinner',
+  ctaLabel = 'Create event →',
+  dismissLabel = 'Dismiss create event',
 }: CreateEventModalProps) {
   const { theme } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
@@ -89,16 +99,16 @@ export function CreateEventModal({
       visible={visible}
       onClose={onClose}
       keyboardAware
-      dismissLabel="Dismiss create event"
+      dismissLabel={dismissLabel}
     >
       <View style={styles.handle} />
-      <Text style={styles.heading}>New event</Text>
-      <Text style={styles.label}>Event title</Text>
+      <Text style={styles.heading}>{heading}</Text>
+      <Text style={styles.label}>{titleLabel}</Text>
       <TextInput
         ref={inputRef}
         value={title}
         onChangeText={onTitleChange}
-        placeholder="Friday Dinner"
+        placeholder={placeholder}
         placeholderTextColor={theme.ink3}
         style={styles.input}
         autoFocus
@@ -108,7 +118,7 @@ export function CreateEventModal({
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <PrimaryButton
-        label="Create event →"
+        label={ctaLabel}
         loading={isCreating}
         disabled={!title.trim() || isCreating}
         onPress={onCreate}

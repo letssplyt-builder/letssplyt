@@ -1,6 +1,9 @@
 import { AppError, NotFoundError } from '../../infrastructure/errors';
 import { supabaseAdmin } from '../../infrastructure/supabase';
-import type { MemberDetailResponse } from '@letssplyt/shared/counterparty.types';
+import type {
+  CounterpartyEventRow,
+  MemberDetailResponse,
+} from '@letssplyt/shared/counterparty.types';
 import { canReceiveNudge } from '@letssplyt/shared/utils/nudgeCooldown';
 import { isOutstandingPaymentStatus } from './outstanding';
 
@@ -9,6 +12,124 @@ function participantCanReceiveNudge(
   lastNudgedAt: string | null,
 ): boolean {
   return canReceiveNudge({ joinMethod, lastNudgedAt });
+}
+
+interface GroupMeta {
+  id: string;
+  title: string;
+  created_at: string;
+}
+
+async function loadGroupsByPayer(payerId: string): Promise<GroupMeta[]> {
+  const { data, error } = await supabaseAdmin
+    .from('groups')
+    .select('id, title, created_at')
+    .eq('payer_id', payerId)
+    .is('deleted_at', null);
+
+  if (error) {
+    throw new AppError('MEMBER_DETAIL_FAILED', 'Could not load member detail', 500);
+  }
+
+  return (data ?? []) as GroupMeta[];
+}
+
+function pushGroupMemberRow(params: {
+  group: GroupMeta;
+  memberId: string;
+  amount: number | null;
+  status: string;
+  direction: CounterpartyEventRow['direction'];
+  outstanding: CounterpartyEventRow[];
+  history: CounterpartyEventRow[];
+}): void {
+  const row: CounterpartyEventRow = {
+    kind: 'group',
+    event_id: null,
+    group_id: params.group.id,
+    event_title: params.group.title,
+    event_date: params.group.created_at,
+    amount: params.amount ?? 0,
+    direction: params.direction,
+    payment_status: params.status,
+    participant_id: params.memberId,
+    can_nudge: false,
+  };
+
+  if (isOutstandingPaymentStatus(params.status) && params.amount !== null && params.amount > 0) {
+    params.outstanding.push(row);
+    return;
+  }
+  params.history.push(row);
+}
+
+async function appendGroupLedgerRows(params: {
+  viewerId: string;
+  counterpartyUserId: string;
+  outstanding: CounterpartyEventRow[];
+  history: CounterpartyEventRow[];
+}): Promise<void> {
+  const viewerGroups = await loadGroupsByPayer(params.viewerId);
+  if (viewerGroups.length > 0) {
+    const { data, error } = await supabaseAdmin
+      .from('group_members')
+      .select('id, group_id, amount_owed, payment_status')
+      .in(
+        'group_id',
+        viewerGroups.map((group) => group.id),
+      )
+      .eq('user_id', params.counterpartyUserId);
+
+    if (error) {
+      throw new AppError('MEMBER_DETAIL_FAILED', 'Could not load member detail', 500);
+    }
+
+    const metaById = new Map(viewerGroups.map((group) => [group.id, group]));
+    for (const row of data ?? []) {
+      const group = metaById.get(row.group_id as string);
+      if (!group) continue;
+      pushGroupMemberRow({
+        group,
+        memberId: row.id as string,
+        amount: (row.amount_owed as number | null) ?? null,
+        status: row.payment_status as string,
+        direction: 'owed_to_me',
+        outstanding: params.outstanding,
+        history: params.history,
+      });
+    }
+  }
+
+  const counterpartyGroups = await loadGroupsByPayer(params.counterpartyUserId);
+  if (counterpartyGroups.length > 0) {
+    const { data, error } = await supabaseAdmin
+      .from('group_members')
+      .select('id, group_id, amount_owed, payment_status')
+      .in(
+        'group_id',
+        counterpartyGroups.map((group) => group.id),
+      )
+      .eq('user_id', params.viewerId);
+
+    if (error) {
+      throw new AppError('MEMBER_DETAIL_FAILED', 'Could not load member detail', 500);
+    }
+
+    const metaById = new Map(counterpartyGroups.map((group) => [group.id, group]));
+    for (const row of data ?? []) {
+      const group = metaById.get(row.group_id as string);
+      if (!group) continue;
+      pushGroupMemberRow({
+        group,
+        memberId: row.id as string,
+        amount: (row.amount_owed as number | null) ?? null,
+        status: row.payment_status as string,
+        direction: 'i_owe',
+        outstanding: params.outstanding,
+        history: params.history,
+      });
+    }
+  }
 }
 
 export async function getMemberDetail(
@@ -34,6 +155,7 @@ export async function getMemberDetail(
     .from('events')
     .select('id, title, created_at')
     .eq('payer_id', viewerId)
+    .is('group_id', null)
     .is('deleted_at', null);
 
   if (payerEventsError) {
@@ -44,6 +166,7 @@ export async function getMemberDetail(
     .from('events')
     .select('id, title, created_at')
     .eq('payer_id', counterpartyUserId)
+    .is('group_id', null)
     .is('deleted_at', null);
 
   if (cpPayerError) {
@@ -88,12 +211,13 @@ export async function getMemberDetail(
       const status = row.payment_status as string;
       const joinMethod = row.join_method as string;
       const lastNudgedAt = (row.last_nudged_at as string | null) ?? null;
-      const eventRow = {
+      const eventRow: CounterpartyEventRow = {
+        kind: 'event',
         event_id: row.event_id as string,
         event_title: meta.title,
         event_date: meta.created_at,
         amount: amount ?? 0,
-        direction: 'owed_to_me' as const,
+        direction: 'owed_to_me',
         payment_status: status,
         participant_id: row.id as string,
         last_nudged_at: lastNudgedAt,
@@ -123,12 +247,13 @@ export async function getMemberDetail(
       if (!meta) continue;
       const amount = row.amount_owed as number | null;
       const status = row.payment_status as string;
-      const eventRow = {
+      const eventRow: CounterpartyEventRow = {
+        kind: 'event',
         event_id: row.event_id as string,
         event_title: meta.title,
         event_date: meta.created_at,
         amount: amount ?? 0,
-        direction: 'i_owe' as const,
+        direction: 'i_owe',
         payment_status: status,
         participant_id: row.id as string,
       };
@@ -139,6 +264,13 @@ export async function getMemberDetail(
       }
     }
   }
+
+  await appendGroupLedgerRows({
+    viewerId,
+    counterpartyUserId,
+    outstanding: rows,
+    history,
+  });
 
   let netAmount = 0;
   for (const row of rows) {

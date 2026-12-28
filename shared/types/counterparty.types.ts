@@ -26,16 +26,25 @@ export interface GuestsCounterpartiesResponse {
 }
 
 export interface CounterpartyEventRow {
-  event_id: string;
+  /** `group` is a trip row; omitted/`event` is a standalone event. */
+  kind?: 'event' | 'group';
+  event_id: string | null;
+  group_id?: string | null;
   event_title: string;
   event_date: string | null;
   amount: number;
   direction: 'owed_to_me' | 'i_owe';
   payment_status: string;
-  participant_id: string;
+  participant_id: string | null;
   /** False for name-only guests / participants without a reachable phone, or during 48h cooldown. */
   can_nudge?: boolean;
   last_nudged_at?: string | null;
+}
+
+export function isStandaloneCounterpartyRow(
+  row: CounterpartyEventRow,
+): row is CounterpartyEventRow & { event_id: string; participant_id: string } {
+  return row.kind !== 'group' && Boolean(row.event_id) && Boolean(row.participant_id);
 }
 
 export interface MemberDetailResponse {

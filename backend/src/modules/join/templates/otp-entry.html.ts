@@ -8,6 +8,7 @@ export function renderOtpEntryPage(input: {
   csrfToken: string;
   errorMessage?: string;
   lockedMessage?: string;
+  formActionBase?: string;
 }): string {
   const errorBlock = input.errorMessage
     ? `<div class="error">${escapeHtml(input.errorMessage)}</div>`
@@ -17,6 +18,7 @@ export function renderOtpEntryPage(input: {
     : '';
 
   const lastFour = input.phoneE164.slice(-4);
+  const formActionBase = input.formActionBase ?? `/join/${input.token}`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -37,7 +39,7 @@ export function renderOtpEntryPage(input: {
       <p class="subtitle">We sent a 6-digit code to the number ending in ${escapeHtml(lastFour)}.</p>
       ${lockedBlock}
       ${errorBlock}
-      <form id="otp-verify-form" method="post" action="/join/${escapeHtml(input.token)}/otp/verify">
+      <form id="otp-verify-form" method="post" action="${escapeHtml(formActionBase)}/otp/verify">
         <input type="hidden" name="csrf_token" value="${escapeHtml(input.csrfToken)}">
         <input type="hidden" name="phone_e164" value="${escapeHtml(input.phoneE164)}">
         <input type="hidden" name="display_name" value="${escapeHtml(input.displayName)}">

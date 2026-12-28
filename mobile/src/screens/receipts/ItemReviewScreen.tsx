@@ -15,7 +15,7 @@ import { ReceiptReviewSlip } from '../../components/receipts/ReceiptReviewSlip';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { splitActionBarFooterStyle } from '../../constants/layout';
 import { useAppInsets } from '../../hooks/useAppInsets';
-import type { EventsStackParamList } from '../../navigation/types';
+import type { ReceiptSplitFlowParamList } from '../../navigation/types';
 import * as eventService from '../../services/event.service';
 import * as receiptsService from '../../services/receipts.service';
 import { getApiErrorCode, isApiRequestError } from '../../services/api';
@@ -32,7 +32,7 @@ import {
   type EditableReviewItem,
 } from './itemReview.utils';
 
-type Props = NativeStackScreenProps<EventsStackParamList, 'ItemReview'>;
+type Props = NativeStackScreenProps<ReceiptSplitFlowParamList, 'ItemReview'>;
 
 export function ItemReviewScreen({ navigation, route }: Props) {
   const { eventId, parseResult, flow = 'initial' } = route.params;

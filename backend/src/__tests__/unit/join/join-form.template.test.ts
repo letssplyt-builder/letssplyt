@@ -20,4 +20,20 @@ describe('renderJoinFormPage', () => {
     expect(html.indexOf('Join →')).toBeLessThan(html.indexOf('Msg &amp; data rates may apply'));
     expect(html).not.toContain('By entering your phone number, you agree to receive');
   });
+
+  it('posts group joins to /join/g/{token} with trip copy', () => {
+    const html = renderJoinFormPage({
+      token: 'group-token',
+      eventTitle: 'Tahoe',
+      payerName: 'Alex',
+      csrfToken: 'csrf-test',
+      appBaseUrl: 'https://letssplyt.app',
+      formActionBase: '/join/g/group-token',
+      hostLine: 'Alex invited you to a trip',
+    });
+
+    expect(html).toContain('action="/join/g/group-token/otp/request"');
+    expect(html).toContain('Alex invited you to a trip');
+    expect(html).not.toContain('action="/join/group-token/otp/request"');
+  });
 });

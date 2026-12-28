@@ -9,6 +9,7 @@ import { useAppInsets } from '../hooks/useAppInsets';
 import { useTheme } from '../theme/ThemeContext';
 import { HomeStackNavigator } from './HomeStackNavigator';
 import { EventsStackNavigator } from './EventsStackNavigator';
+import { GroupsStackNavigator } from './GroupsStackNavigator';
 import { SettingsStackNavigator } from './SettingsStackNavigator';
 import type { MainTabParamList } from './types';
 
@@ -137,6 +138,35 @@ export function MainTabNavigator() {
               });
             }
             navigation.navigate('EventsTab', { screen: 'Events' });
+          },
+        })}
+      />
+      <Tab.Screen
+        name="GroupsTab"
+        component={GroupsStackNavigator}
+        options={{
+          tabBarLabel: 'Groups',
+          tabBarIcon: ({ focused }) => (
+            <TabIcon label="◈" focused={focused} color={theme.ink2} activeColor={theme.accent} />
+          ),
+        }}
+        listeners={({ navigation }) => ({
+          tabPress: (e) => {
+            e.preventDefault();
+            const state = navigation.getState();
+            const groupsTabRoute = state.routes.find((route) => route.name === 'GroupsTab');
+            const groupsStackKey = groupsTabRoute?.state?.key;
+            const groupsStackIndex = groupsTabRoute?.state?.index ?? 0;
+            if (groupsStackKey && groupsStackIndex > 0) {
+              navigation.dispatch({
+                ...CommonActions.reset({
+                  index: 0,
+                  routes: [{ name: 'Groups' }],
+                }),
+                target: groupsStackKey,
+              });
+            }
+            navigation.navigate('GroupsTab', { screen: 'Groups' });
           },
         })}
       />

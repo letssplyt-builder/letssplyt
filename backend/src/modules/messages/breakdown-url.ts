@@ -26,3 +26,13 @@ export function buildShortBreakdownUrl(token: string): string {
 export function buildLegacyBreakdownUrl(token: string): string {
   return `${getAppBaseUrl()}/split/${token}`;
 }
+
+/** Group SMS pay link — same /s/ short-link scheme with /g/ prefix. */
+export function buildGroupBreakdownUrl(token: string): string {
+  return `${getAppBaseUrl()}/s/g/${token}`;
+}
+
+/** Long group path — served alongside /s/g/{token}. */
+export function buildLegacyGroupBreakdownUrl(token: string): string {
+  return `${getAppBaseUrl()}/split/g/${token}`;
+}

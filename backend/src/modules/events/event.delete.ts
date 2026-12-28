@@ -1,7 +1,10 @@
 import { AppError, Errors } from '../../infrastructure/errors';
 import { supabaseAdmin } from '../../infrastructure/supabase';
+import { recomputeGroupMemberAmounts } from '../groups/group-event.service';
+import { fetchGroupRow } from '../groups/group.service';
 import {
   assertEventOwner,
+  eventBelongsToGroup,
   fetchEventRow,
 } from './event.service';
 import { deleteReceiptImagesForEvent } from './event-storage.cleanup';
@@ -19,6 +22,18 @@ export async function deleteEvent(userId: string, eventId: string): Promise<void
       'Cannot delete an event after payment messages have been sent',
       'EVENT_MESSAGES_ALREADY_SENT',
     );
+  }
+
+  const groupId = eventBelongsToGroup(eventRow) ? eventRow.group_id : null;
+  if (groupId) {
+    const group = await fetchGroupRow(groupId);
+    if (group.status !== 'open') {
+      throw new AppError(
+        'GROUP_NOT_OPEN',
+        'Expenses can only be removed while the trip is open',
+        409,
+      );
+    }
   }
 
   const { data: participantRows, error: participantsError } = await supabaseAdmin
@@ -63,7 +78,8 @@ export async function deleteEvent(userId: string, eventId: string): Promise<void
     throw new AppError('DB_WRITE_FAILED', optOutError.message, 500);
   }
 
-  if (guestPiiIds.length > 0) {
+  // In-group expenses share guest_pii with group_members — never wipe trip PII.
+  if (!groupId && guestPiiIds.length > 0) {
     const { error: guestPiiError } = await supabaseAdmin
       .from('guest_pii')
       .delete()
@@ -88,5 +104,9 @@ export async function deleteEvent(userId: string, eventId: string): Promise<void
 
   if (!deleted) {
     throw Errors.notFound('Event not found');
+  }
+
+  if (groupId) {
+    await recomputeGroupMemberAmounts(groupId);
   }
 }

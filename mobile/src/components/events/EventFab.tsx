@@ -5,9 +5,15 @@ import { useTheme } from '../../theme/ThemeContext';
 
 interface EventFabProps {
   onPress: () => void;
+  label?: string;
+  accessibilityLabel?: string;
 }
 
-export function EventFab({ onPress }: EventFabProps) {
+export function EventFab({
+  onPress,
+  label = '＋ New event',
+  accessibilityLabel = 'Create a new event',
+}: EventFabProps) {
   const { theme } = useTheme();
   const { fabBottomOffset } = useAppInsets();
   const styles = useMemo(() => makeStyles(theme), [theme]);
@@ -15,7 +21,7 @@ export function EventFab({ onPress }: EventFabProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Create a new event"
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={({ pressed }) => [
         styles.fab,
@@ -23,7 +29,7 @@ export function EventFab({ onPress }: EventFabProps) {
         pressed && styles.fabPressed,
       ]}
     >
-      <Text style={styles.label}>＋ New event</Text>
+      <Text style={styles.label}>{label}</Text>
     </Pressable>
   );
 }

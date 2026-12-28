@@ -1,6 +1,6 @@
 # LetsSplyt — Complete User Actions Document
 **Version:** 1.3 | **Date:** June 2026 | **Total Actions:** 66
-**Last updated:** Home dashboard — **Members | Guests** toggle, net counterparty balances, Member/Guest detail → Event Detail. Events tab — **Active | Settled** toggle with **Created / Joined** sections under each. US MVP, USD only. OTP = register; pure guests via manual add only.
+**Last updated:** Home dashboard — **Members | Guests** toggle, net counterparty balances, Member/Guest detail → Event Detail. Events tab — **Active | Settled** toggle with **Created / Joined** sections under each. US MVP, USD only. OTP = register; pure guests via manual add only. **Groups / trips:** product rules and flows live in `docs/14-Groups.md` until Epic 14 lands numbered P/R/G rows here.
 
 ---
 

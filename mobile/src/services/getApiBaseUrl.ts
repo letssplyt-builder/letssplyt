@@ -22,6 +22,13 @@ export function normalizeApiBaseUrl(raw: string): string {
  */
 export function getApiBaseUrl(): string {
   const configured = Constants.expoConfig?.extra?.apiUrl as string | undefined;
+  const appEnv = Constants.expoConfig?.extra?.appEnv as string | undefined;
+  if (
+    appEnv === 'production' &&
+    (!configured || configured.includes('localhost') || configured.includes('127.0.0.1'))
+  ) {
+    throw new Error('Production builds require EXPO_PUBLIC_API_URL to be a public HTTPS origin');
+  }
   if (configured && !configured.includes('localhost') && !configured.includes('127.0.0.1')) {
     return normalizeApiBaseUrl(configured);
   }

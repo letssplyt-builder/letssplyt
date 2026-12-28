@@ -15,9 +15,11 @@ import { AppError } from '../../infrastructure/errors';
 import { supabaseAdmin } from '../../infrastructure/supabase';
 import {
   assertEventOwner,
+  eventBelongsToGroup,
   fetchEventRow,
   type EventRowWithReceiptFields,
 } from '../events/event.service';
+import { recomputeGroupMemberAmounts } from '../groups/group-event.service';
 import { assignItems, calculateEvenSplits, calculatePortionSplits } from './a2.agent';
 import { setAiStage } from './a2-idempotency';
 
@@ -579,9 +581,15 @@ export async function assertSplitEditAllowed(eventId: string): Promise<void> {
   }
 }
 
-/** Split can be confirmed while joining is closed — including post-send revisions (E08-S07). */
-export function assertEventAllowsSplitConfirm(status: string): void {
-  if (status === 'locked' || status === 'sent') {
+/** Split can be confirmed while joining is closed — including post-send revisions (E08-S07). In-group events skip lock. */
+export function assertEventAllowsSplitConfirm(event: {
+  status: string;
+  group_id?: string | null;
+}): void {
+  if (eventBelongsToGroup(event)) {
+    return;
+  }
+  if (event.status === 'locked' || event.status === 'sent') {
     return;
   }
   throw new AppError(
@@ -599,7 +607,7 @@ export async function confirmEventSplit(
   const eventRow = await fetchEventRow(eventId);
   await assertEventOwner(eventRow, userId);
 
-  assertEventAllowsSplitConfirm(eventRow.status);
+  assertEventAllowsSplitConfirm(eventRow);
 
   const isPostSend = eventRow.status === 'sent' && Boolean(eventRow.messages_sent_at);
   if (isPostSend) {
@@ -716,6 +724,10 @@ export async function confirmEventSplit(
     await setAiStage(eventId, 'complete');
   } else {
     await setAiStage(eventId, 'calculated');
+  }
+
+  if (eventBelongsToGroup(eventRow) && eventRow.group_id) {
+    await recomputeGroupMemberAmounts(eventRow.group_id);
   }
 
   return {

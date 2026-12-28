@@ -207,7 +207,7 @@ export async function confirmReceipt(
   const eventRow = await fetchEventRow(body.event_id) as EventRowWithReceiptFields;
   await assertEventOwner(eventRow, userId);
 
-  assertEventAllowsSplitConfirm(eventRow.status);
+  assertEventAllowsSplitConfirm(eventRow);
 
   const isPostSend = eventRow.status === 'sent' && Boolean(eventRow.messages_sent_at);
   if (isPostSend) {

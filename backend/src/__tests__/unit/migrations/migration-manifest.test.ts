@@ -45,6 +45,8 @@ const EXPECTED_MIGRATIONS = [
   '20260821120000_claim_participant_nudge.sql',
   '20260825140000_nudge_links.sql',
   '20260925120000_lock_client_writes_to_service_role.sql',
+  '20261221150000_groups.sql',
+  '20261222000000_group_event_category_transport.sql',
 ] as const;
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SplitReviewScreen } from '../../../screens/splits/SplitReviewScreen';
 import { useEventStore } from '../../../store/eventStore';
+import { useGroupStore } from '../../../store/groupStore';
 import { useSplitStore } from '../../../store/splitStore';
 
 const mockGoBack = jest.fn();
@@ -23,11 +24,13 @@ jest.mock('../../../utils/messageFlow', () => ({
   eventHasSmsRecipients: jest.fn(),
 }));
 
+import { confirmEventSplit } from '../../../services/messages.service';
 import { continueMessagingAfterSplitConfirm, eventHasSmsRecipients } from '../../../utils/messageFlow';
 
 describe('SplitReviewScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useGroupStore.setState({ activeExpenseGroupId: null });
     jest.mocked(eventHasSmsRecipients).mockReturnValue(true);
     useEventStore.setState({
       currentEvent: {
@@ -79,6 +82,19 @@ describe('SplitReviewScreen', () => {
         { participant_id: 'p2', display_name: 'Jordan', amount_owed: 15, item_names: ['Salad'] },
       ],
     });
+  });
+
+  it('renders when currentEvent is not loaded without looping', () => {
+    useEventStore.setState({ currentEvent: null });
+    render(
+      <SplitReviewScreen
+        navigation={{ goBack: mockGoBack, navigate: mockNavigate } as never}
+        route={{ key: 'SplitReview-1', name: 'SplitReview', params: { eventId: 'event-1' } }}
+      />,
+    );
+    expect(screen.getByText('Review split')).toBeTruthy();
+    expect(screen.getByText('Alex')).toBeTruthy();
+    expect(screen.getByText('Jordan')).toBeTruthy();
   });
 
   it('renders a read-only member breakdown', () => {
@@ -178,5 +194,40 @@ describe('SplitReviewScreen', () => {
         { isPostSendRevision: false },
       );
     });
+  });
+
+  it('saves back to the group and never opens message preview', async () => {
+    useGroupStore.setState({
+      activeExpenseGroupId: 'group-1',
+      loadGroupDetail: jest.fn(async () => undefined),
+    });
+    jest.mocked(confirmEventSplit).mockResolvedValue({
+      confirmed: true,
+      event_status: 'open',
+      ai_stage: 'calculated',
+      splits: [],
+    } as never);
+
+    render(
+      <SplitReviewScreen
+        navigation={{ goBack: mockGoBack, navigate: mockNavigate } as never}
+        route={{ key: 'SplitReview-1', name: 'SplitReview', params: { eventId: 'event-1' } }}
+      />,
+    );
+
+    expect(screen.getByLabelText('Save to group')).toBeTruthy();
+    expect(screen.queryByLabelText('Preview messages')).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Save to group'));
+
+    await waitFor(() => {
+      expect(confirmEventSplit).toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledWith('GroupDetail', {
+        groupId: 'group-1',
+        role: 'creator',
+      });
+    });
+    expect(continueMessagingAfterSplitConfirm).not.toHaveBeenCalled();
+    expect(useGroupStore.getState().activeExpenseGroupId).toBeNull();
   });
 });

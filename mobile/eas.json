@@ -38,13 +38,15 @@
     "production": {
       "distribution": "store",
       "channel": "production",
+      "environment": "production",
+      "autoIncrement": true,
+      "credentialsSource": "remote",
       "android": {
         "buildType": "app-bundle"
       },
       "ios": {
         "autoIncrement": true
       },
-      "credentialsSource": "remote",
       "env": {
         "APP_ENV": "production",
         "EXPO_PUBLIC_APP_ENV": "production"
@@ -52,6 +54,11 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    }
   }
 }

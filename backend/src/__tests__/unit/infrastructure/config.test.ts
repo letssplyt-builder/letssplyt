@@ -3,6 +3,7 @@ import cors from 'cors';
 import express from 'express';
 import request from 'supertest';
 import {
+  assertRedisConfiguredForAppEnv,
   getConfig,
   loadConfig,
   normalizeWebOrigin,
@@ -57,6 +58,33 @@ describe('config', () => {
 
   it('resolveAppDomainConfig rejects localhost fallback in staging', () => {
     expect(() => resolveAppDomainConfig(undefined, 'staging')).toThrow(/APP_DOMAIN is required/);
+  });
+
+  it('assertRedisConfiguredForAppEnv requires Redis in production', () => {
+    expect(() => assertRedisConfiguredForAppEnv('production', {})).toThrow(
+      /UPSTASH_REDIS_REST_URL/,
+    );
+  });
+
+  it('loadConfig requires Redis in production', () => {
+    expect(() =>
+      loadConfig({
+        APP_ENV: 'production',
+        APP_DOMAIN: 'letssplyt.com',
+        APP_URL: 'https://letssplyt.com',
+      }),
+    ).toThrow(/UPSTASH_REDIS_REST_URL/);
+  });
+
+  it('loadConfig accepts production when Redis env is set', () => {
+    const config = loadConfig({
+      APP_ENV: 'production',
+      APP_DOMAIN: 'letssplyt.com',
+      APP_URL: 'https://letssplyt.com',
+      UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
+      UPSTASH_REDIS_REST_TOKEN: 'test-token',
+    });
+    expect(config.appEnv).toBe('production');
   });
 
   it('CORS accepts browser Origin matching normalized domain-only APP_DOMAIN', async () => {

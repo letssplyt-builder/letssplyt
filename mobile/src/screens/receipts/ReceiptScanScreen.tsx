@@ -7,11 +7,11 @@ import {
   DocumentScannerPermissionError,
   scanReceiptDocument,
 } from '../../services/document-scanner.service';
-import type { EventsStackParamList } from '../../navigation/types';
+import type { ReceiptSplitFlowParamList } from '../../navigation/types';
 import { useTheme } from '../../theme/ThemeContext';
 import type { Theme } from '../../theme/types';
 
-type Props = NativeStackScreenProps<EventsStackParamList, 'ReceiptScan'>;
+type Props = NativeStackScreenProps<ReceiptSplitFlowParamList, 'ReceiptScan'>;
 
 type ScanState = 'launching' | 'error';
 

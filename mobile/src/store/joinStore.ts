@@ -1,13 +1,20 @@
 import { create } from 'zustand';
+import type { JoinDeepLinkKind } from '../navigation/joinDeepLink';
 
 interface JoinState {
   pendingJoinToken: string | null;
-  setPendingJoinToken: (token: string | null) => void;
+  pendingJoinKind: JoinDeepLinkKind;
+  setPendingJoinToken: (token: string | null, kind?: JoinDeepLinkKind) => void;
   clearPendingJoinToken: () => void;
 }
 
 export const useJoinStore = create<JoinState>((set) => ({
   pendingJoinToken: null,
-  setPendingJoinToken: (token) => set({ pendingJoinToken: token }),
-  clearPendingJoinToken: () => set({ pendingJoinToken: null }),
+  pendingJoinKind: 'event',
+  setPendingJoinToken: (token, kind) =>
+    set((state) => ({
+      pendingJoinToken: token,
+      pendingJoinKind: token ? (kind ?? state.pendingJoinKind) : 'event',
+    })),
+  clearPendingJoinToken: () => set({ pendingJoinToken: null, pendingJoinKind: 'event' }),
 }));

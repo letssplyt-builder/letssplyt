@@ -74,7 +74,17 @@ describe('EventsScreen', () => {
     jest.mocked(eventService.fetchEvents).mockImplementation(async (_cursor, options) => {
       if (options?.role === 'creator') {
         return {
-          events: [activeCreated, sentCreated, settledCreated],
+          events: [
+            activeCreated,
+            sentCreated,
+            settledCreated,
+            {
+              ...activeCreated,
+              id: 'e-group-hotel',
+              title: 'Tahoe Hotel',
+              group_id: 'group-1',
+            },
+          ],
           next_cursor: null,
           has_more: false,
         };
@@ -217,5 +227,19 @@ describe('EventsScreen', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('EventDetail', {
       eventId: 'e-created-active',
     });
+  });
+
+  it('never renders in-group events that leak group_id', async () => {
+    render(
+      <EventsScreen
+        navigation={navigation}
+        route={{ key: 'Events', name: 'Events' } as never}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Friday Dinner')).toBeTruthy();
+    });
+    expect(screen.queryByText('Tahoe Hotel')).toBeNull();
   });
 });

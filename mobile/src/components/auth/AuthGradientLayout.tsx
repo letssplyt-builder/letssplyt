@@ -119,7 +119,9 @@ export function AuthGradientLayout({
         driftX={14}
       />
       <SafeAreaView style={styles.safe} edges={resolvedSafeAreaEdges}>
-        <View style={[styles.content, contentStyle]}>{children}</View>
+        <View style={[styles.content, footer ? styles.contentWithFooter : null, contentStyle]}>
+          {children}
+        </View>
         {footer ? (
           <View style={[styles.footer, { paddingBottom: footerBottomPad }, footerStyle]}>
             {footer}
@@ -143,7 +145,12 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingHorizontal: 28,
   },
+  contentWithFooter: {
+    flexShrink: 1,
+    minHeight: 0,
+  },
   footer: {
+    flexShrink: 0,
     paddingHorizontal: 28,
   },
   orb: {

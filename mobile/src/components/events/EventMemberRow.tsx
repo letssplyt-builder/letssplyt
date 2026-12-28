@@ -16,6 +16,7 @@ interface EventMemberRowProps {
   showRemove?: boolean;
   isRemoving?: boolean;
   onRemove?: () => void;
+  onPress?: () => void;
   variant: 'joining' | 'settlement' | 'participant';
 }
 
@@ -130,6 +131,7 @@ export function EventMemberRow({
   showRemove = false,
   isRemoving = false,
   onRemove,
+  onPress,
   variant,
 }: EventMemberRowProps) {
   const { theme } = useTheme();
@@ -137,7 +139,13 @@ export function EventMemberRow({
   const initial = displayName.charAt(0).toUpperCase();
 
   return (
-    <View style={[styles.row, isSelf && styles.selfRow]}>
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={onPress ? `${displayName} details` : undefined}
+      onPress={onPress}
+      disabled={!onPress}
+      style={[styles.row, isSelf && styles.selfRow]}
+    >
       <View style={styles.avatar}>
         <Text style={styles.avatarText}>{initial}</Text>
       </View>
@@ -190,6 +198,6 @@ export function EventMemberRow({
           )}
         </Pressable>
       ) : null}
-    </View>
+    </Pressable>
   );
 }

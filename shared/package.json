@@ -20,6 +20,10 @@
       "types": "./dist/types/event.types.d.ts",
       "default": "./dist/types/event.types.js"
     },
+    "./group.types": {
+      "types": "./dist/types/group.types.d.ts",
+      "default": "./dist/types/group.types.js"
+    },
     "./participant.types": {
       "types": "./dist/types/participant.types.d.ts",
       "default": "./dist/types/participant.types.js"

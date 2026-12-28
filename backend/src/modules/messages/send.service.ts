@@ -6,6 +6,7 @@ import { sendOutboundMessage } from '../../infrastructure/notification/outbound-
 import { supabaseAdmin } from '../../infrastructure/supabase';
 import {
   assertEventOwner,
+  assertStandaloneEvent,
   fetchEventRow,
 } from '../events/event.service';
 import { getHandles } from '../profile/profile.service';
@@ -93,6 +94,7 @@ export async function sendEventMessages(
 ): Promise<SendMessagesResult> {
   const eventRow = await fetchEventRow(eventId);
   await assertEventOwner(eventRow, userId);
+  assertStandaloneEvent(eventRow);
   await assertSendableStage(eventId, eventRow.ai_stage);
 
   const filterIds =

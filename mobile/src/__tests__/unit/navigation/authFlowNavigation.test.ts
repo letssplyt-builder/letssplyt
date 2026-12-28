@@ -11,6 +11,12 @@ describe('resolveAuthenticatedRoute', () => {
     expect(resolveAuthenticatedRoute(false, 'join-token', false, true)).toBe('AppJoin');
   });
 
+  it('routes to GroupAppJoin when a group deep link is pending', () => {
+    expect(resolveAuthenticatedRoute(false, 'group-token', false, true, 'group')).toBe(
+      'GroupAppJoin',
+    );
+  });
+
   it('routes new users to push permission before the handle prompt', () => {
     expect(resolveAuthenticatedRoute(false, null, true, true)).toBe('PushPermission');
   });

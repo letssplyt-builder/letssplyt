@@ -382,4 +382,138 @@ describe('loadPriorOutstandingByParticipantId', () => {
       { eventId: PRIOR_EVENT, eventTitle: 'Brunch', amount: 8 },
     ]);
   });
+
+  it('includes unpaid groups with the same payer', async () => {
+    const GROUP_ID = 'group-tahoe';
+    mockSupabase.__pushMockResultForTable('events', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('groups', {
+      data: [{ id: GROUP_ID, title: 'Tahoe', created_at: '2026-02-01T00:00:00.000Z' }],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', {
+      data: [
+        {
+          group_id: GROUP_ID,
+          user_id: MEMBER_ID,
+          guest_pii_token: null,
+          amount_owed: 42,
+          payment_status: 'pending',
+          join_method: 'qr_app',
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('users', {
+      data: [{ id: MEMBER_ID, phone_hash: 'hash-jordan' }],
+      error: null,
+    });
+
+    const result = await loadPriorOutstandingByParticipantId({
+      payerId: PAYER_ID,
+      currency: 'USD',
+      excludeEventId: CURRENT_EVENT,
+      participants: [{ participantId: 'part-1', userId: MEMBER_ID, guestPiiToken: null }],
+    });
+
+    expect(result.get('part-1')).toEqual([
+      { eventId: GROUP_ID, eventTitle: 'Tahoe', amount: 42 },
+    ]);
+  });
+
+  it('excludes the current group id from prior outstanding', async () => {
+    const CURRENT_GROUP = 'group-current';
+    const OTHER_GROUP = 'group-other';
+    mockSupabase.__pushMockResultForTable('events', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('groups', {
+      data: [
+        { id: CURRENT_GROUP, title: 'Current', created_at: '2026-02-01T00:00:00.000Z' },
+        { id: OTHER_GROUP, title: 'Earlier trip', created_at: '2026-01-01T00:00:00.000Z' },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', {
+      data: [
+        {
+          group_id: CURRENT_GROUP,
+          user_id: MEMBER_ID,
+          guest_pii_token: null,
+          amount_owed: 99,
+          payment_status: 'pending',
+          join_method: 'qr_app',
+        },
+        {
+          group_id: OTHER_GROUP,
+          user_id: MEMBER_ID,
+          guest_pii_token: null,
+          amount_owed: 12,
+          payment_status: 'pending',
+          join_method: 'qr_app',
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('users', {
+      data: [{ id: MEMBER_ID, phone_hash: 'hash-jordan' }],
+      error: null,
+    });
+
+    const result = await loadPriorOutstandingByParticipantId({
+      payerId: PAYER_ID,
+      currency: 'USD',
+      excludeGroupId: CURRENT_GROUP,
+      participants: [{ participantId: 'part-1', userId: MEMBER_ID, guestPiiToken: null }],
+    });
+
+    expect(result.get('part-1')).toEqual([
+      { eventId: OTHER_GROUP, eventTitle: 'Earlier trip', amount: 12 },
+    ]);
+  });
+
+  it('includes pending and disputed group shares only', async () => {
+    const PENDING_GROUP = 'group-pending';
+    const CONFIRMED_GROUP = 'group-confirmed';
+    mockSupabase.__pushMockResultForTable('events', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('groups', {
+      data: [
+        { id: PENDING_GROUP, title: 'Pending trip', created_at: '2026-01-02T00:00:00.000Z' },
+        { id: CONFIRMED_GROUP, title: 'Paid trip', created_at: '2026-01-01T00:00:00.000Z' },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', {
+      data: [
+        {
+          group_id: PENDING_GROUP,
+          user_id: MEMBER_ID,
+          guest_pii_token: null,
+          amount_owed: 10,
+          payment_status: 'disputed',
+          join_method: 'qr_app',
+        },
+        {
+          group_id: CONFIRMED_GROUP,
+          user_id: MEMBER_ID,
+          guest_pii_token: null,
+          amount_owed: 50,
+          payment_status: 'confirmed',
+          join_method: 'qr_app',
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('users', {
+      data: [{ id: MEMBER_ID, phone_hash: 'hash-jordan' }],
+      error: null,
+    });
+
+    const result = await loadPriorOutstandingByParticipantId({
+      payerId: PAYER_ID,
+      currency: 'USD',
+      participants: [{ participantId: 'part-1', userId: MEMBER_ID, guestPiiToken: null }],
+    });
+
+    expect(result.get('part-1')).toEqual([
+      { eventId: PENDING_GROUP, eventTitle: 'Pending trip', amount: 10 },
+    ]);
+  });
 });

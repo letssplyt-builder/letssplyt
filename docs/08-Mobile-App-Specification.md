@@ -61,7 +61,7 @@ RootNavigator (NativeStack)
 │
 ├── BiometricLockScreen    ← shown when stored credentials exist but app is locked (cold start or idle)
 │
-├── MainTabs           ← shown when session is valid and unlocked (BottomTabNavigator) — **3 tabs** (Dashboard, Events, Settings)
+├── MainTabs           ← shown when session is valid and unlocked (BottomTabNavigator) — **4 tabs** (Dashboard, Events, Groups, Settings)
 │   ├── HomeTab         (icon: home) — tab label **Dashboard**
 │   │   └── HomeStack (NativeStack)
 │   │       ├── HomeScreen               ← net balance + Members|Guests toggle + counterparty lists
@@ -72,7 +72,7 @@ RootNavigator (NativeStack)
 │   │
 │   ├── EventsTab       (icon: list)
 │   │   └── EventsStack (NativeStack)
-│   │       ├── EventsScreen             ← Active|Settled toggle + created/joined sections
+│   │       ├── EventsScreen             ← Active|Settled toggle + created/joined sections (**no in-group expenses**)
 │   │       ├── NotificationsScreen      ← same inbox UI as Home stack
 │   │       ├── EventDetailScreen        ← payer or participant view (joining / settlement)
 │   │       ├── ReceiptScanScreen        ← native doc scanner launcher
@@ -81,6 +81,17 @@ RootNavigator (NativeStack)
 │   │       ├── SplitEntryScreen         ← 4-tab split mode picker
 │   │       ├── SplitReviewScreen        ← final per-person amounts
 │   │       └── MessageSendingScreen     ← sending progress + green checks
+│   │
+│   ├── GroupsTab       (icon: diamond) — tab label **Groups**
+│   │   └── GroupsStack (NativeStack)
+│   │       ├── GroupsListScreen         ← You created | You joined | Settled (same as Events)
+│   │       ├── NotificationsScreen      ← same inbox UI as Home/Events
+│   │       ├── GroupDetailScreen        ← Members | Expenses tabs. Owner: QR `/join/g/` until Send, roster Realtime, expenses + incomplete badge, Add expense. Member: same numbers, read-only (no QR/send/delete)
+│   │       ├── GroupAddExpenseScreen    ← category + member subset, then scan/split on this stack
+│   │       ├── GroupExpenseDetailScreen ← tap an expense: people + Scan/Enter (no lock/QR/send)
+│   │       ├── GroupMessagePreviewScreen ← who gets SMS + body; confirm then POST /groups/:id/send
+│   │       ├── GroupMemberDetailScreen  ← tap a member: expenses + split link; owner settle via swipe on Members tab
+│   │       └── ReceiptScan…SplitReview  ← same screens as Events; SplitReview CTA is Save to group (no Event MessagePreview)
 │   │
 │   └── SettingsTab     (icon: settings)
 │       └── SettingsStack (NativeStack)
@@ -96,17 +107,18 @@ Root auth stack also includes:
 │   └── LegalDocumentScreen   ← PhoneEntryScreen Terms/Privacy links (unauthenticated)
 │
 └── Modal screens (presented over any context):
-    ├── AppJoinScreen           ← universal link opens here when app is installed
+    ├── AppJoinScreen           ← event universal link `/join/:token` when app is installed
+    ├── GroupAppJoin            ← group/trip universal link `/join/g/:token` (reuses AppJoinScreen)
     │   └── AppJoinedScreen    ← success confirmation after joining
     ├── AppLockedScreen         ← event was locked before they could join
     ├── CreateEventModal        ← from HomeScreen or EventsScreen FAB
     ├── QRDisplayModal          ← fullscreen QR, shown after event create or from EventDetail
-    ├── AddMembersSheet             ← from EventDetail joining view (+ Add manually)
+    ├── AddMembersSheet             ← from EventDetail joining view or GroupDetail (+ Add manually)
     ├── MessagePreviewModal     ← preview a single participant's message
     └── ConfirmPaymentModal     ← payer confirms a self-report
 ```
 
-AppJoinScreen receives `token` as a route param from the deep link. It calls `POST /api/v1/join/:token` (the combined mobile join endpoint) with body `{ user_id: supabase_uid }` to join the event, then navigates to AppJoinedScreen on success.
+AppJoinScreen receives `token` as a route param from the deep link. Event joins call `GET /api/v1/join/:token/preview` then `POST /api/v1/join/:token/app-join`. Group joins (`GroupAppJoin`) call `GET /api/v1/groups/join/:token/preview` then `POST /api/v1/groups/join/:token`. Success navigates to AppJoinedScreen.
 
 ---
 
@@ -116,7 +128,8 @@ These URL patterns must be handled by the app navigator:
 
 | URL Pattern | Screen | Notes |
 |-------------|--------|-------|
-| `[APP_DOMAIN]/join/:token` | Browser join page (web) OR in-app join if app installed | Universal link |
+| `[APP_DOMAIN]/join/:token` | Browser join page (web) OR in-app `AppJoin` if app installed | Event universal link |
+| `[APP_DOMAIN]/join/g/:token` | Browser group join (web) OR in-app `GroupAppJoin` if app installed | Group/trip; **not** parsed as event token `g`. AASA `/join/*` already covers this path. |
 | `letssplyt://events/:eventId` | EventDetailScreen | Internal deep link |
 | `letssplyt://auth/verify` | OTPVerifyScreen | Used by Supabase Auth email magic links if added later |
 
@@ -216,7 +229,8 @@ export const linking: LinkingOptions<RootParamList> = {
           },
         },
       },
-      AppJoin: 'join/:token',           // in-app join (when app is installed)
+      GroupAppJoin: 'join/g/:token',    // group/trip in-app join (must be registered before AppJoin)
+      AppJoin: 'join/:token',           // event in-app join (when app is installed)
     },
   },
   // CRITICAL: Handle cold start (app was closed when link was tapped)
@@ -283,6 +297,8 @@ Do not use Redux or Context API for application state. Zustand provides the righ
 | Race safety | Stale `loadNotifications` / `loadUnreadCount` do not overwrite in-flight mark-read; local read state merged over stale server rows |
 | Mark read API | `PATCH /users/me/notifications/:id/read` via `apiPatchAuth` in `notifications.service.ts` |
 | Logout | `clear()` resets inbox state |
+
+**Group store (`mobile/src/store/groupStore.ts`):** `GET/POST /groups`, `GET /groups/:id`. `viewerRole` (`creator` | `member`) drives owner vs member chrome. No push on load or member add.
 
 ```typescript
 // mobile/src/stores/eventStore.ts
@@ -741,7 +757,7 @@ The backend still supports `context: 'login'` for other entry points (e.g. web j
   - Call `authStore.applyAuthResponse()` — sets session in memory immediately; `RootNavigator` resets stack off OTP (do not rely on navigator `key` remount)
 - On success navigation (via `RootNavigator` + `resolveAuthenticatedRoute`):
   1. If device biometrics enrolled → `BiometricOptInScreen` (user can Enable or Skip)
-  2. Else if pending join deep link → `AppJoinScreen`
+  2. Else if pending join deep link → `AppJoinScreen` (or `GroupAppJoin` when `pendingJoinKind === 'group'`)
   3. Else if `is_new_user` → `PushPermissionScreen`
   4. Else if `is_new_user` (after push, unless a join token is pending) → `PaymentHandlePromptScreen`
   5. Else → `MainTabs`
@@ -891,9 +907,10 @@ Refer to `prototype/home.html` (dashboard states). **MVP: USD only.**
 - When counterparty owes (`owed_to_me` + `pending`): **Mark all paid** (confirm → `POST /settlement/member/:userId/mark-paid-all` with `payment_method=cash`, same path as Event Detail swipe). Disputed rows stay on Event Detail swipe.
 - When viewer owes (`net_amount <= 0` and pending/disputed `i_owe` rows): **Pay all** (`PayHandlesSheet`) + **I've paid all** (`AllPaidSheet` → `POST /settlement/member/:userId/self-report-all`)
 - On successful **I've paid all** or **Mark all paid**: refresh detail, `loadCounterparties('members')`, `loadEventLedger()`
-- **Outstanding** events (from `outstanding[]`): event title, per-event amount, direction implied by list
+- **Outstanding** (from `outstanding[]`): standalone **events** and **groups** (`kind: 'group'`). In-group expenses are not listed separately — a trip is one row with that person's `group_members.amount_owed`.
 - **"See more events"** → `history[]` (settled / non-outstanding rows)
 - Tap event row → `openEventDetail()` (Events stack `EventDetailScreen`)
+- Tap group row → `openGroupDetail()` (Groups stack `GroupDetailScreen`)
 - No bulk Confirm/Dispute CTAs — payer uses Event Detail swipe actions per row
 
 **Back:** pops to `HomeScreen`.
@@ -1200,6 +1217,37 @@ Entry:
 
 ---
 
+### GroupsStack (E14-S04)
+
+Independent of Events. In-group expenses never appear on the Events tab.
+
+#### GroupsListScreen
+
+**Layout:** Same three-tab control as Events — **You created** | **You joined** | **Settled**. Active tabs list only open/sent trips, grouped by status (`Open`, `Expenses Share` for sent). **Settled** splits into collapsible **Trips you created** / **Trips you joined**. FAB **＋ New trip** → create modal (title) → `POST /api/v1/groups` → `GroupDetailScreen` with QR at `join_url` (`/join/g/{token}`). List: `GET /api/v1/groups`. Tapping the **Groups** tab resets the stack to this list.
+
+#### GroupDetailScreen
+
+- **Members | Expenses** segmented control (same control as Events / Groups list). Labels are **Members** / **Expenses** (no counts). Default tab is **Members**. Counts live on the tab body: **People · N**, **Expenses · N**.
+- **Owner (`role=creator`):** **Members** tab: tiny QR icon beside **People · N** while `join_url` is present (token active until Send); tap opens a themed card with the large QR plus copy/share. **+ Add manually** while `status='open'` opens `AddMembersSheet` (Contacts | By name; same as events) and batches `POST /groups/:id/members/manual`. Non-organiser rows can be removed (`DELETE /groups/:id/members/:memberId`; `409 MEMBER_ON_EVENTS` if they are still on an in-group expense). Live roster via Supabase Realtime on `group_members`. Tap a member → **`GroupMemberDetailScreen`**. After Send, Members tab uses Event Detail **`SettlementRosterRow`**: swipe right **Paid** (`POST /groups/:id/settlement/cash/:memberId`), swipe left **Dispute** for registered members (`POST /groups/:id/settlement/:memberId/dispute`). Settlement writes **`group_members.payment_status` only**. **Expenses** tab: list with **Incomplete** badge when `split_complete` is false. When any expense has a category, a **category dropdown** filters the list to categories used on this trip (plus **All categories** / **Uncategorized**). Tapping an expense opens **`GroupExpenseDetailScreen`** (title, people on this expense, **Scan receipt** + **Enter total** in the footer — same bar as Event Detail, **no** lock/QR/send). **Edit people** lives on that details screen (not on expense list rows): full trip roster, people already on the expense checked, organiser locked on. Save → `POST /groups/:id/events/:eventId/members` with the desired `member_ids`. Adds get `amount_owed` null; removes drop that person from this expense only (no auto-split, no `guest_pii` delete). If the expense already has a total or anyone was removed after a split, show a **themed in-app card** (`ConfirmCardModal`) — not a native `Alert` — titled **Update the split?** From details, scan / enter total / item review / split stay on Groups stack. While `status='open'`, each expense row has a remove control → confirm → `DELETE /events/:id` (does not wipe trip guest PII; group amounts recompute). **Add expense →** opens `GroupAddExpenseScreen`. After create, **replace** onto `GroupExpenseDetailScreen` (then open ReceiptScan/SplitEntry on top). Back from scan/enter returns to the expense details page, not a native chooser alert. No push/SMS on member add. Sticky footer **Send payment requests** appears **once** while `status='open'` **and at least one expense is `split_complete`** — not duplicated on Members/Expenses body. Remaining incomplete expenses keep the button tappable and list titles on a themed **Cannot send yet** card. When every expense is complete, the button navigates to **`GroupMessagePreviewScreen`** on Groups stack (`GET /groups/:id/messages/preview`) — **not** Events `MessagePreviewScreen`. After confirm send (`POST /groups/:id/send`): QR icon hides, Send hides.
+- **Back** from Group Details always opens `GroupsListScreen` on the Groups tab (`navigate('Groups')`), even if the trip was opened from Dashboard member detail or join. It does not `goBack()` to the previous tab.
+- **Member:** same **Members | Expenses** tabs, roster, amounts, and event titles/shares; **no** QR, add/remove, send, delete, or swipe settle. Tap a member still opens **`GroupMemberDetailScreen`**.
+
+#### GroupMemberDetailScreen
+
+`GET /groups/:id/members/:memberId`. Shows that person’s trip total, payment status, expenses they are on (each share), and **Split breakdown** (`breakdown_url` `/s/g/{token}`) when the organiser or that member is viewing and a token exists. Organiser can tap an expense to open **`GroupExpenseDetailScreen`**.
+
+#### GroupMessagePreviewScreen
+
+Owner-only Groups-stack screen. `GET /groups/:id/messages/preview` then carousel of members who will receive SMS (name, amount, channel, assembled `message_text`, `/s/g/` breakdown link). **Won't be texted** lists `$0` / no-phone / opted-out members. Footer **Send to all →** (or **Send anyway** when nobody is SMS-eligible) calls `POST /groups/:id/send` and pops back to Group Details. Does not auto-send. `PAYMENT_HANDLE_REQUIRED` opens `PaymentHandleRequiredSheet`. Must **not** reuse Events `MessagePreviewScreen`.
+
+#### GroupAddExpenseScreen
+
+Owner-only. Optional category **dropdown** from `GROUP_EVENT_CATEGORY_CHOICES` (docs/14-Groups.md §9 majors; default None). Member multi-select from the group roster; organiser is always on and cannot be unchecked. After `POST /groups/:id/events`, two CTAs (same as Event Detail, in a **row**): **Scan receipt** / **Enter total** replace onto `GroupExpenseDetailScreen` then open `ReceiptScanScreen` or `SplitEntryScreen` (`mode: 'manual'`) on top. Then existing **ItemReview / SplitEntry → SplitReview** on **GroupsStack** (not Events tab). Split Review CTA is **Save to group →**; it must **not** open `MessagePreview` or send SMS. Success pops back to `GroupDetailScreen`.
+
+**Tab navigation:** Tapping **Groups** resets to `GroupsListScreen`. In-group expenses never appear on the Events tab.
+
+---
+
 ### SettingsStack
 
 #### SettingsScreen (bottom tab root)
@@ -1298,7 +1346,7 @@ Logout and delete live here — **not** on ProfileScreen.
 
 #### AddMembersSheet (bottom sheet)
 
-Opened from **+ Add manually** on Event Detail while `status='open'`.
+Opened from **+ Add manually** on Event Detail while `status='open'`, and on Group Detail while the trip `status='open'`.
 
 **Layout**
 - `BottomSheetModal` with handle, heading **Add members**, subheading
@@ -1386,17 +1434,17 @@ When someone scans the QR code or taps a join link, a **server-rendered web page
 - "Download LetsSplyt" banner
 
 **AppJoinScreen (in-app, Universal Link fires):**
-- "You've been invited to join [Event Name]" header
-- Creator name and avatar
-- Phone number pre-filled (from user's logged-in account)
-- "Join as [Name] →" CTA → POST `/api/v1/join/:token` with body `{ user_id: supabase_uid }` (the combined mobile join endpoint — NOT the multi-step web flow)
-- If user not logged in → redirect to PhoneEntryScreen first, then return here
+- Event (`AppJoin`, `/join/:token`): "You've been invited to join [Event Name]"; POST `/api/v1/join/:token/app-join`
+- Group (`GroupAppJoin`, `/join/g/:token`): trip copy; POST `/api/v1/groups/join/:token`
+- Creator/organiser name
+- "Join as [Name] →" CTA (authenticated user — NOT the multi-step web OTP flow)
+- If user not logged in → redirect to PhoneEntryScreen first, then return here (`pendingJoinKind` preserved)
 - On success → AppJoinedScreen
 
 **AppJoinedScreen:**
-- "You've joined! 🎉"
-- Shows event name + estimated share (if bill not yet split) or actual share
-- "View event →" → deep links to EventDetailScreen
+- "You've joined! 🎉" / "You're in!"
+- Event: "View event →" → EventDetailScreen
+- Group: "Done →" → Groups tab GroupDetail when `groupId` is present
 
 **AppLockedScreen:**
 - "This group is no longer accepting new members"
@@ -2387,6 +2435,9 @@ The web join pages are **not** React Native — they are server-rendered or Reac
 | `GET /join/:token` | WebJoinScreen (new visitor or returning visitor, determined server-side) |
 | `POST /join/:token/otp/request` | Processes join form submission, triggers OTP send |
 | `POST /join/:token/otp/verify` | Processes OTP entry, returns session |
+| `GET /join/g/:token` | Group/trip WebJoinScreen (no 24h TTL; `is_active` only) |
+| `POST /join/g/:token/otp/request` | Group join OTP send (same `otp.service.ts`) |
+| `POST /join/g/:token/otp/verify` | Group join OTP verify → `group_members` (`qr_web`), not `participants` |
 | `GET /join/:token/status` | Returns current join/lock status of the event |
 | `GET /join/:token/joined` | WebJoinedScreen |
 | `GET /join/:token/locked` | WebLockedScreen |
@@ -2404,7 +2455,7 @@ On every GET to `/join/:token`:
 
 ### Universal Link Interception
 
-When the device has the LetsSplyt app installed, iOS/Android intercepts the `/join/:token` URL before the browser opens and redirects to the app's AppJoinScreen. The web pages are only reached when the app is not installed. No special server-side code is needed — this is handled entirely by the `.well-known/` files specified in Section 1.
+When the device has the LetsSplyt app installed, iOS/Android intercepts `/join/:token` and `/join/g/:token` before the browser opens (`pathPrefix: '/join/'` already covers `/join/g/`). Event links open `AppJoin`; group links open `GroupAppJoin`. The web pages are only reached when the app is not installed.
 
 ### Responsive Design
 

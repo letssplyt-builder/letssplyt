@@ -411,11 +411,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: async () => {
     const supabase = getSupabase();
     if (supabase) {
-      try {
-        await supabase.auth.signOut();
-      } catch {
-        // Remote revoke is best-effort — always clear local credentials.
-      }
+      // Remote revoke can hang when Supabase is unreachable. Local wipe must not wait.
+      void supabase.auth.signOut().catch(() => undefined);
     }
     await get().clearSession();
   },

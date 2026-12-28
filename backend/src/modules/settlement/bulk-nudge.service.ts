@@ -1,3 +1,4 @@
+import { isStandaloneCounterpartyRow } from '@letssplyt/shared/counterparty.types';
 import { NUDGE_COOLDOWN_MS, nextNudgeAvailableAt } from '@letssplyt/shared/utils/nudgeCooldown';
 import { formatCurrency } from '../../infrastructure/security';
 import { AppError } from '../../infrastructure/errors';
@@ -48,15 +49,21 @@ export async function nudgeMemberOutstanding(
   counterpartyUserId: string,
 ): Promise<ConsolidatedNudgeResult> {
   const detail = await getMemberDetail(payerId, counterpartyUserId);
-  const pending = detail.outstanding.filter(
-    (row) => row.direction === 'owed_to_me' && row.payment_status === 'pending',
-  );
+  const pending = detail.outstanding
+    .filter(isStandaloneCounterpartyRow)
+    .filter((row) => row.direction === 'owed_to_me' && row.payment_status === 'pending');
   const nudgeable = pending.filter((row) => row.can_nudge === true);
   assertNudgeTargets(pending, nudgeable);
 
   return sendConsolidatedNudge({
     payerId,
-    candidates: nudgeable,
+    candidates: nudgeable.map((row) => ({
+      event_id: row.event_id,
+      event_title: row.event_title,
+      participant_id: row.participant_id,
+      amount: row.amount,
+      payment_status: row.payment_status,
+    })),
     counterpartyUserId,
     fallbackDisplayName: detail.counterparty.display_name,
   });

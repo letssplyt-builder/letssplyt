@@ -631,7 +631,13 @@ TIER 3 — OPERATIONS (build after core flow is working)
                               ┌─────────────────────────────┐
                               │ E13: AI Eval Framework      │
                               │ (golden datasets + gates)   │
-                              │ — LAST epic before launch   │
+                              └──────────────┬──────────────┘
+                                             ▼
+                              ┌─────────────────────────────┐
+                              │ E14: Groups / trips         │
+                              │ (independent of Events tab) │
+                              │ Spec: docs/14-Groups.md     │
+                              │ Start only when Pawan asks  │
                               └─────────────────────────────┘
 ```
 
@@ -3224,7 +3230,7 @@ backend/src/__tests__/unit/infrastructure/logger.test.ts
 
 ## EPIC 13 — AI Eval Framework (A1 / A2 / A3)
 
-**Depends on:** E07 (A1), E07-S05 (A2), E08-S01 (A3) — build **after** E12. This is the **last epic** in the build sequence. Evals score real LLM output against golden datasets; they are not a substitute for unit tests (mocked LLM).
+**Depends on:** E07 (A1), E07-S05 (A2), E08-S01 (A3) — build **after** E12. Evals score real LLM output against golden datasets; they are not a substitute for unit tests (mocked LLM). **Do not skip E14** if Pawan has opened Groups; E13 and E14 are independent (E14 depends on E05–E09 + prior-outstanding, not on evals).
 
 **Authoritative spec:** `docs/07-AI-Agent-Specification.md` §7 (eval types, thresholds, golden dataset sizes, deployment gate).
 
@@ -3327,9 +3333,396 @@ backend/src/__tests__/unit/infrastructure/logger.test.ts
 
 ---
 
+## EPIC 14 — Groups / Trips
+
+**Depends on:** E05–E09 (events, join, split, messages, settlement), hosted breakdown + prior-outstanding, PA-11 route authz. **Does not** depend on E12-S04 or E13.  
+**Authoritative spec:** `docs/14-Groups.md` (every rule, edge case, schema). ADR: `docs/adr/PA-19-groups-as-independent-entity.md`.  
+**Before starting:** Pawan must explicitly ask to start Epic 14. Do not take Groups instead of the first unchecked non-E14 story.  
+**Hard rules:** Events tab unchanged. No event `POST /messages/send` for `group_id` rows. Group totals = sum of per-event `amount_owed` in minor units (`toMinorUnits` / `fromMinorUnits`) — **no second rounding pass**. Stop and ask Pawan on any financial/PII/settlement gap.
+
+**Delivers:** Groups tab; organiser records many in-group expenses silently; one send / one hosted page / one payment; live page after send; freeze when money moved.
+
+---
+
+### E14-S01 — Groups schema, RLS, shared types
+
+**Description:** Add `groups`, `group_join_tokens`, `group_members`; `events.group_id` + optional `events.category`. RLS + client-write lock. Shared TypeScript types. Copy the landed SQL into `docs/04-Data-Architecture.md`.
+
+**Prompt:**
+*"Implement docs/14-Groups.md §8 exactly. Do not invent extra columns. (1) Migration: tables groups, group_join_tokens, group_members with CHECKs, FKs, partial unique indexes on (group_id, user_id) and (group_id, guest_pii_token). events.group_id UUID NULL REFERENCES groups(id) ON DELETE CASCADE, events.category TEXT NULL with CHECK (category IS NULL OR category IN (<slugs from 14-Groups §9>)). Constraint: in-group events must share payer_id and currency with the parent group (trigger or composite FK). (2) RLS enabled on new tables; service-role policies for API; authenticated/anon cannot INSERT/UPDATE/DELETE financial group rows (same pattern as 20260925120000_lock_client_writes_to_service_role). Realtime publication for group_members (and groups if needed for status). (3) shared/types/group.types.ts: GroupStatus, GroupMemberPaymentStatus (reuse participant payment enum), GroupCategory union, Group, GroupMember, InGroupEventSummary. (4) Update docs/04-Data-Architecture.md with the SQL from this migration — 04 stays authoritative after this story. (5) If 14-Groups.md and 04 already disagree, STOP and ask Pawan — do not pick silently."*
+
+**Files created:**
+- `supabase/migrations/<timestamp>_groups.sql`
+- `shared/types/group.types.ts`
+- Updates to `docs/04-Data-Architecture.md`
+- `backend/src/__tests__/unit/migrations/groups-schema.test.ts` (manifest + CHECK lists)
+
+**Acceptance Criteria:**
+1. Migration applies on a clean DB (`supabase db push` / test harness)
+2. Inserting an event with `group_id` set and a different `payer_id` than the group fails
+3. Two `group_members` with the same `user_id` on one group fails unique index
+4. `events.category = 'not_a_real_type'` fails CHECK; NULL succeeds
+5. Anon client cannot insert `group_members`
+
+**Tests required:**
+```
+backend/src/__tests__/unit/migrations/groups-schema.test.ts
+  - migration manifest includes groups tables
+  - category CHECK list matches docs/14-Groups.md §9
+
+backend/src/__tests__/integration/groups/schema.test.ts (or rls)
+  - duplicate (group_id, user_id) rejected
+  - group_id event with mismatched payer_id rejected
+  - client JWT cannot write group_members.amount_owed
+```
+
+---
+
+### E14-S02 — Group CRUD + join tokens + member APIs
+
+**Description:** Create/list/get/delete group; join URL with **no 24h TTL**; manual add; remove blocked with event list; organiser auto-member; `requireGroupAccess`.
+
+**Prompt:**
+*"Build group HTTP APIs per docs/14-Groups.md §10 and §12 membership cases. (1) requireGroupAccess('owner'|'member') in backend/src/middleware/ mirroring requireEventAccess (PA-11); attach req.group. (2) POST /api/v1/groups { title } — payer_id=req.user.id, status=open, auto-insert organiser group_member, join token crypto.randomBytes(18).toString('base64url'), expires_at NULL, join_url = https://{APP_DOMAIN}/join/g/{token}. (3) GET /groups — created or joined, cursor pagination; never include standalone events. (4) GET /groups/:id — roster (display_name only, no phones), in-group events with split_complete boolean, incomplete_events[], join_url only for owner while token active. Members may GET (detailed). (5) DELETE /groups/:id owner only, 409 GROUP_MESSAGES_ALREADY_SENT if messages_sent_at set; pre-send hard-deletes group (CASCADE events). (6) POST /groups/:id/members/manual — same PII rules as event manual add (hashPhone, encrypt, opt-out check). (7) DELETE /groups/:id/members/:memberId — CANNOT_REMOVE_ORGANISER; if member is on any events.group_id=this group participants, 409 MEMBER_ON_EVENTS with { events: [{ id, title }] }; else delete. (8) Non-owner mutations 403. Register routes in app.ts. Update docs/05-API-Specification.md with request/response shapes from this story."*
+
+**Files created:**
+- `backend/src/modules/groups/group.controller.ts`
+- `backend/src/modules/groups/group.service.ts`
+- `backend/src/modules/groups/group.routes.ts`
+- `backend/src/modules/groups/group-member.service.ts`
+- `backend/src/middleware/requireGroupAccess.ts`
+- Tests listed below
+- Updates to `docs/05-API-Specification.md`
+
+**Acceptance Criteria:**
+1. POST /groups returns join_url containing `/join/g/`
+2. Organiser appears in GET roster and cannot be deleted
+3. DELETE member who is on an in-group event → 409 MEMBER_ON_EVENTS with titles
+4. After removing them from the event, DELETE member → 204
+5. User B cannot GET/DELETE user A's group as owner (403); stranger 403
+6. DELETE after messages_sent_at → 409
+7. No raw phone numbers in any JSON response
+
+**Tests required:**
+```
+backend/src/__tests__/unit/groups/group.service.test.ts
+  - creates organiser member
+  - join token is 18-byte base64url, not sequential
+  - delete rejected after messages_sent_at
+  - remove organiser rejected
+  - remove member on events returns event titles
+  - remove member on no events succeeds
+
+backend/src/__tests__/unit/groups/group-member.service.test.ts
+  - hashes/encrypts phone on manual add
+  - duplicate user_id rejected
+  - name-only has no phone fields
+
+backend/src/__tests__/integration/groups/groups.test.ts
+  - POST/GET/DELETE happy path
+  - MEMBER_ON_EVENTS then success after event remove
+  - stranger 403
+  - member (non-owner) GET 200, DELETE 403
+```
+
+---
+
+### E14-S03 — Group join (web + app + deep links)
+
+**Description:** Guest HTML join at `/join/g/:token` (OTP, no 24h expiry). App Universal Link join. Token stays active until Send.
+
+**Prompt:**
+*"Clone the event join flow for groups per docs/14-Groups.md D8 and §6. (1) GET /join/g/:token server-rendered HTML (works without JS) — group title, organiser display_name, name+phone+OTP, same otp.service.ts / OTP_DEV_BYPASS. Success inserts group_members (qr_web + user_id after OTP=register, same as events). Inactive/missing token → locked/expired page (no 24h check if is_active). (2) App: GET /api/v1/groups/join/:token/preview and POST join; AppJoinScreen reuse or GroupAppJoinScreen; linking.ts path /join/g/. (3) AASA/assetlinks already serve APP_DOMAIN — add pathPrefix /join/g/ if required. (4) Duplicate join 409. New member is on ZERO in-group events. (5) Do not expire tokens by time. (6) Update docs/05 and docs/08 join sections with group URLs. STOP if event join security (OTP, PII vault) would be weakened by sharing code — extract shared helpers rather than copy-pasting insecure shortcuts."*
+
+**Files created:**
+- `backend/src/modules/groups/group-join-web.controller.ts` (or extend join-web)
+- `backend/src/modules/groups/group-join.service.ts`
+- Mobile join handling updates
+- `backend/src/__tests__/integration/groups/group-join.test.ts`
+- Updates to `docs/05-API-Specification.md`, `docs/08-Mobile-App-Specification.md`
+
+**Acceptance Criteria:**
+1. Valid token HTML join with OTP creates group_member; not an events.participants row
+2. Inactive token cannot join
+3. Token older than 24h still works if is_active
+4. App logged-in user joins via preview+POST
+5. Second join same user → 409
+6. Joiner's amount_owed is NULL/0 and they appear on no in-group events
+
+**Tests required:**
+```
+backend/src/__tests__/integration/groups/group-join.test.ts
+  - HTML join OTP success
+  - inactive token
+  - no 24h expiry
+  - duplicate join
+  - PII hashed not stored plaintext
+
+mobile join linking tests
+  - /join/g/:token routes to group join, not event join
+```
+
+---
+
+### E14-S04 — Groups tab + QR + live roster + member detailed view
+
+**Description:** Four-tab nav. Groups list/create/detail. Owner QR until Send. Members see **full detailed read-only** view as expenses are recorded. **No push** on add/update.
+
+**Prompt:**
+*"Mobile Groups UX per docs/14-Groups.md §7 and D7. (1) MainTabNavigator: Dashboard, Events, Groups, Settings — EventsTab behaviour unchanged. (2) GroupsStack: GroupsList, CreateGroup, GroupDetail. (3) Owner GroupDetail: QR + copy https://{APP_DOMAIN}/join/g/{token} while join active; Realtime on group_members; event list with incomplete badge; Add expense CTA (wired in E14-S05). (4) Member GroupDetail: same numbers/items/shares as the future hosted page (detailed view), read-only, no QR/send/delete. (5) groupStore.ts Zustand. (6) Do NOT send push or SMS in this story. (7) Match existing themed components. (8) Update docs/08-Mobile-App-Specification.md tab map and screen specs."*
+
+**Files created:**
+- `mobile/src/navigation/GroupsStackNavigator.tsx`
+- `mobile/src/screens/groups/GroupsListScreen.tsx`
+- `mobile/src/screens/groups/GroupDetailScreen.tsx`
+- `mobile/src/store/groupStore.ts`
+- `mobile/src/services/group.service.ts`
+- Tests listed below
+- Updates to `MainTabNavigator.tsx`, `docs/08-Mobile-App-Specification.md`
+
+**Acceptance Criteria:**
+1. Four tabs visible; Events list still has no group expenses
+2. Create group → QR for `/join/g/`
+3. Second device (app member) sees new roster row via Realtime
+4. Member can open group before Send and see event titles/shares when present
+5. No notification_log / push on member add
+6. Owner-only controls hidden for members
+
+**Tests required:**
+```
+mobile/src/screens/groups/GroupsListScreen.test.tsx
+mobile/src/screens/groups/GroupDetailScreen.test.tsx
+  - owner vs member chrome
+  - QR hidden when join inactive
+  - incomplete event badge
+mobile/src/store/groupStore.test.ts
+  - load/create/error
+mobile/src/navigation tests
+  - four tabs; GroupsTab present
+```
+
+---
+
+### E14-S05 — In-group events (subset, category, no lock, no send, hidden from Events)
+
+**Description:** Create expense from a group: optional category, pick members from group (organiser always on). Reuse receipt/split. Skip event lock. Skip message send. Exclude from Events tab APIs and UI.
+
+**Prompt:**
+*"Implement in-group expenses per docs/14-Groups.md D3–D5, D13, §12 cases 7–14. (1) POST /groups/:id/events { title, category?, member_ids[] } — owner, group status open (or sent+unlocked+not frozen). Organiser always a participant. Every member_id must be a group_member. Creates events row with group_id, status that allows scan/split WITHOUT lock. (2) GET /events and Events tab queries MUST filter group_id IS NULL. GET /groups/:id includes these events. (3) POST /events/:id/lock, POST /messages/send, POST /messages/preview for group_id events → 400 EVENT_BELONGS_TO_GROUP. (4) Receipt upload, A1, confirm, A2, splitCalculator, split confirm allowed without event lock when group_id set. (5) Mobile: from GroupDetail, category picker (optional, list from §9), member multi-select, then existing scan/split/review screens; final CTA saves back to group — never MessagePreview. (6) After split confirm, recompute group_members.amount_owed as sum of that member's in-group participants.amount_owed using toMinorUnits/fromMinorUnits in the same transaction. (7) Update GET /events tests so they fail if a group event leaks. STOP if you think in-group events need a second rounding pass."*
+
+**Files created:**
+- `backend/src/modules/groups/group-event.service.ts`
+- Mobile group expense flow screens/hooks
+- Updates to event list services (filter `group_id`)
+- Tests below
+- Updates to `docs/05-API-Specification.md`, `docs/08-Mobile-App-Specification.md`
+
+**Acceptance Criteria:**
+1. In-group event does not appear on Events tab or GET /events
+2. Scan/split works without locking the in-group event
+3. POST /messages/send on that event → 400 EVENT_BELONGS_TO_GROUP
+4. Member not in the group cannot be added to the in-group event
+5. Organiser always on the event
+6. After split, group_member.amount_owed equals sum of their event shares
+7. Optional category omitted is valid; invalid slug 400
+
+**Tests required:**
+```
+backend/src/__tests__/unit/groups/group-event.service.test.ts
+  - subset membership
+  - organiser forced on
+  - stranger member_id rejected
+  - amount_owed rollup uses minor units
+  - sum(group_members.amount_owed) === sum(event totals)
+
+backend/src/__tests__/integration/groups/group-events.test.ts
+  - GET /events excludes group_id
+  - messages/send 400
+  - lock 400
+  - receipts/splits succeed without lock
+
+backend/src/__tests__/unit/events/event-list-excludes-groups.test.ts
+
+mobile
+  - EventsScreen fixtures with group_id never render
+  - group expense flow has no Send to all
+```
+
+---
+
+### E14-S06 — Group Send + hosted `/split/g/:token` + skip $0
+
+**Description:** Completeness gate. One SMS/in-app per person who owes. Hosted group breakdown. Extend prior-outstanding to groups. No send if any in-group event is incomplete.
+
+**Prompt:**
+*"Implement Send per docs/14-Groups.md D6, D10, D12, §11, §12 cases 7–12, 28–29. (1) POST /groups/:id/send owner only. Load in-group events; if any lacks finished split (total null, missing shares, or calculator invariant fail) return 400 INCOMPLETE_GROUP_EVENTS { events: [{ id, title }] }. Zero events → 400. (2) Skip members with amount_owed 0 or no phone (skipped_zero_share / skipped_no_phone) — same as events. (3) Allocate breakdown_token if missing; assemble SMS with THIS GROUP amount + Pay/see-full-split link to /split/g/{token} or existing short-link scheme — ask Pawan if short-link prefix is unclear rather than inventing a third scheme. Reuse message assembler compactness; Telnyx SMS; no MMS. (4) GET /split/g/:token HTML: per-event sections the viewer is on only; itemized; organiser row; group total; Also unpaid via prior-outstanding EXTENDED to unpaid group_members + events (same payer, USD, pending/disputed, exclude current group). pay_amount combined. Security headers same as event breakdown. (5) Push to app members only on Send (share ready), not before. (6) Set groups.status=sent, messages_sent_at, deactivate join tokens. (7) Mobile: Send CTA lists incomplete events; preview optional. (8) Extend prior-outstanding.ts tests for groups. STOP on any new rounding."*
+
+**Files created:**
+- `backend/src/modules/groups/group-send.service.ts`
+- `backend/src/modules/groups/group-breakdown-page.service.ts`
+- `backend/src/modules/groups/templates/group-breakdown.html.ts`
+- Updates to `prior-outstanding.ts`
+- Mobile send UI on GroupDetail
+- Tests below
+- Updates to `docs/05-API-Specification.md`
+
+**Acceptance Criteria:**
+1. Incomplete event blocks send and names the event
+2. $0 member is not SMSed
+3. Owed member receives SMS whose link renders their events only
+4. Combined pay_amount includes another unpaid standalone event
+5. Combined pay_amount on a standalone breakdown includes an unpaid group
+6. Join QR stops working after send
+7. App member receives in-app/push at send, not when the expense was added
+8. Event MessagePreview is not used
+
+**Tests required:**
+```
+backend/src/__tests__/unit/groups/group-send.service.test.ts
+  - incomplete list
+  - zero events
+  - skip $0 and no-phone
+  - does not call event send
+  - deactivates join token
+
+backend/src/__tests__/unit/messages/prior-outstanding.test.ts
+  - includes unpaid groups
+  - excludes current group id
+  - same payer + pending/disputed only
+
+backend/src/__tests__/unit/groups/group-breakdown-html.test.ts
+  - omits events viewer is not on
+  - organiser row
+  - combined pay_amount
+  - no phone numbers in HTML
+
+backend/src/__tests__/integration/groups/group-send.test.ts
+  - send happy path
+  - 403 non-owner
+```
+
+---
+
+### E14-S07 — Unlock, live page, send-required for new members only
+
+**Description:** After send, before freeze: unlock, edit splits/people, existing links update. QR reopens. POST send to **new** members only (required). Amount-only changes do not require a blast.
+
+**Prompt:**
+*"Implement docs/14-Groups.md D4, D10, D11 (unlock half), §12 cases 15–22. (1) POST /groups/:id/unlock — owner; 409 GROUP_FROZEN if any group_member payment_status IN (self_reported, payer_marked, confirmed, settled); disputed and pending do not freeze. On success: status=open, new active join token (QR works). (2) Edits to in-group splits while unlocked persist; GET /split/g/:existing_token returns NEW amounts with no resend. (3) POST /groups/:id/members/:memberId/send — owner; 400 if member already has breakdown_token (use optional resend endpoint if you add one — default: already-tokened members are not in the required path); 400 if amount_owed is 0. Creates token + SMS only for that member. (4) GroupDetail: Unlock; banner if unsent new members (Send to new required). (5) Tests must prove a blast-to-all is not required for amount edits. (6) Delete still 409 after first messages_sent_at even if unlocked."*
+
+**Files created:**
+- Updates to group.service / group-send.service
+- Mobile unlock + “send to new” UI
+- Tests below
+
+**Acceptance Criteria:**
+1. Unlock after send, nobody paid → QR works again
+2. Unlock when someone self-reported → 409 GROUP_FROZEN
+3. Change a share → old token HTML shows new total without calling send
+4. Add member after send → they have no token; group send-all is not required; member send creates their only SMS
+5. Sending again to a member who already has a token is optional (not the required path)
+6. Unsent-new-member banner visible on GroupDetail
+
+**Tests required:**
+```
+backend/src/__tests__/unit/groups/group-unlock.service.test.ts
+  - frozen vs not
+  - QR reactivated
+  - live breakdown after edit
+  - member send only new
+  - already-tokened member not required
+
+backend/src/__tests__/integration/groups/group-unlock.test.ts
+  - HTML token stable across edit
+  - join after unlock
+```
+
+---
+
+### E14-S08 — Group settlement, dispute+reason, freeze, dashboard rows, Pay all
+
+**Description:** Group-level I’ve-paid / mark-paid / confirm / dispute(reason) / nudge. Freeze rules including “dispute the only paid member re-opens edit.” Member detail rows + header + Pay all include groups.
+
+**Prompt:**
+*"Implement settlement per docs/14-Groups.md D6, D11, D12, §12 cases 15–18, 24–30. (1) Group settlement endpoints on group_members only — do not flip in-group participants.payment_status. Self-report, cash/mark-paid, confirm, nudge (same cooldown helper as events), dispute POST body { reason: string } required (trim, max length — if unspecified STOP and ask; do not pick a silent 10k cap without writing it down in 05). disputed_by_user_id = req.user.id (organiser or member). (2) Freeze helper: any member in self_reported|payer_marked|confirmed|settled blocks unlock/split edits. Dispute is NOT a paid state. If organiser disputes the only paid member to pending and no other paid remain, edits allowed. Two paid, dispute one → still frozen. (3) GET counterparties / member detail / guest detail / balance: add group rows { kind: 'group', group_id, title, amount_owed, payment_status }. Header totals include groups. Pay all / I've paid all must settle unpaid group_members as well as events (extend bulk APIs). (4) Member/Guest detail UI: one row per group. (5) Opt-out STOP still skips further group SMS. (6) Update docs/05 and 08. Reuse settlement assertTransitionAllowed; do not invent a second state machine. STOP if event vs group transition tables would diverge."*
+
+**Files created:**
+- `backend/src/modules/groups/group-settlement.service.ts`
+- Updates to counterparties / bulk settlement
+- Mobile MemberDetailScreen / GuestDetailScreen / Pay all
+- Tests below
+- Updates to `docs/05-API-Specification.md`, `docs/08-Mobile-App-Specification.md`, `docs/02-User-Flows.md` (group flow IDs)
+
+**Acceptance Criteria:**
+1. I’ve paid on a group does not mark in-group event participants paid
+2. Dispute requires reason; stored on group_members
+3. Member can dispute (pending → disputed) without freezing the group
+4. Only paid member disputed → unlock/edit works
+5. One remaining paid member → still frozen
+6. Member detail shows standalone event rows AND group rows; header sums both
+7. Pay all pays/self-reports groups + events
+8. Standalone event settlement tests still pass
+
+**Tests required:**
+```
+backend/src/__tests__/unit/groups/group-settlement.service.test.ts
+  - transitions
+  - reason required
+  - freeze matrix (paid vs disputed vs two paid)
+  - does not write event participants.payment_status
+
+backend/src/__tests__/unit/settlement/counterparties.service.test.ts
+  - group rows in member detail
+  - header total includes groups
+
+backend/src/__tests__/unit/settlement/bulk-settlement (or equivalent)
+  - pay-all includes group_members
+
+backend/src/__tests__/integration/groups/group-settlement.test.ts
+  - owner mark-paid
+  - member self-report
+  - member dispute with reason
+  - stranger 403
+
+mobile MemberDetailScreen.test / GuestDetailScreen.test
+  - renders group row
+  - combined header
+```
+
+---
+
+### E14-S09 — Groups smoke script + edge-case regression pack
+
+**Description:** One live smoke (`doppler run -- npm run smoke:groups`) walking create → join → two events (subset + incomplete) → send blocked → finish split → send → live edit → new member send → freeze. Plus a focused Jest file that encodes every §12 case not already covered.
+
+**Prompt:**
+*"Add backend/scripts/smoke-groups.ts and npm run smoke:groups (doppler). Flow: create group, manual add two members, create two in-group events, send while one incomplete → assert INCOMPLETE_GROUP_EVENTS, complete split, send, fetch /split/g/:token, change amount without resend and re-fetch token, add member, send only that member, self-report one person, unlock 409. Add backend/src/__tests__/unit/groups/group-edge-cases.test.ts that maps docs/14-Groups.md §12 numbered cases 1–37: skip with a comment only if a prior E14 story already has an equivalent assertion (cite the test name). Missing cases must be implemented here. Do not weaken coverage on splitCalculator. Update docs/10-Engineering-Operations.md local startup with smoke:groups. Update BUILD-PROGRESS only when Pawan confirms this story."*
+
+**Files created:**
+- `backend/scripts/smoke-groups.ts`
+- `backend/src/__tests__/unit/groups/group-edge-cases.test.ts`
+- Updates to `backend/package.json`, `docs/10-Engineering-Operations.md`
+
+**Acceptance Criteria:**
+1. `cd backend && doppler run -- npm run smoke:groups` exits 0 against local API
+2. `group-edge-cases.test.ts` lists §12 cases 1–37 with pass or explicit skip+citation
+3. `GET /events` after smoke still has no in-group rows
+4. Existing event message/settlement smokes still pass
+
+**Tests required:**
+```
+backend/src/__tests__/unit/groups/group-edge-cases.test.ts
+  - §12 matrix
+
+# live
+cd backend && doppler run -- npm run smoke:groups
+```
+
+---
+
 ## Build Sequence Summary
 
-**Total stories: 53 stories across 13 epics**
+**Total stories: 62 stories across 14 epics** (E14 = 9; original counts drifted historically — this table is the Groups-era total)
 
 | Epic | Stories | Duration estimate |
 |---|---|---|
@@ -3346,7 +3739,8 @@ backend/src/__tests__/unit/infrastructure/logger.test.ts
 | E11: Account Management | 2 | 2-3 days |
 | E12: Launch Readiness | 4 | 3-4 days |
 | E13: AI Eval Framework | 5 | 4-6 days |
-| **Total** | **52** | **~43-57 Cursor sessions** |
+| E14: Groups / trips | 9 | 8-12 days |
+| **Total** | **61+** | **see historical drift; E14 adds 9** |
 
 ---
 
@@ -3366,6 +3760,7 @@ backend/src/__tests__/unit/infrastructure/logger.test.ts
 - `shared/utils/splitCalculator.ts` — financial arithmetic
 - `backend/src/infrastructure/security/crypto.ts` — encryption/decryption
 - `backend/src/infrastructure/security/sanitize.ts` — AI prompt safety
+- Group `amount_owed` rollup (sum of in-group event shares in minor units) — Epic 14; no untested remainder logic
 
 ---
 

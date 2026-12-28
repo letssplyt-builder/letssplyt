@@ -859,15 +859,29 @@ npx supabase db push
 
 ---
 
-### 4.5 — EAS Production Builds
+### 4.5 — EAS Production Builds (Android first)
+
+iOS TestFlight is deferred. Production store builds are **Android AAB** only (`com.letssplyt.app`).
+
+**Expo dashboard (required before the first AAB):** Project → Environment variables → environment **production**:
+
+- `EXPO_PUBLIC_API_URL` — public HTTPS backend (same host as Doppler `APP_URL`)
+- `EXPO_PUBLIC_APP_DOMAIN` — domain only, must match App Links
+- `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — **production** Supabase
+- `EXPO_PUBLIC_SENTRY_DSN`
+
+`eas.json` production uses `"environment": "production"`. A production build that still has a localhost API URL **fails** in `app.config.js`.
 
 ```bash
+# Local
+cd mobile
 eas build --profile production --platform android
-eas submit --platform android
+eas submit --profile production --platform android   # Play internal track (draft)
 
-eas build --profile production --platform ios        # requires Apple Developer Program
-eas submit --platform ios
+# Or GitHub: Actions → "EAS Production Android" → Run workflow (submit optional)
 ```
+
+iOS (`eas build --profile production --platform ios`) waits until Apple Developer + a non-MDM test device are available.
 
 ---
 

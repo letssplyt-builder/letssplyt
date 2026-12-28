@@ -23,6 +23,19 @@ const envProfiles = {
 
 const profile = envProfiles[APP_ENV] ?? envProfiles.development;
 
+function resolveProductionApiUrl() {
+  const url = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
+  if (
+    APP_ENV === 'production' &&
+    (url.includes('localhost') || url.includes('127.0.0.1') || url.trim() === '')
+  ) {
+    throw new Error(
+      'EXPO_PUBLIC_API_URL must be a public HTTPS URL for production EAS builds (do not bake in localhost)',
+    );
+  }
+  return url;
+}
+
 /** @type {import('expo/config').ExpoConfig} */
 module.exports = {
   name: profile.name,
@@ -36,7 +49,7 @@ module.exports = {
     enforceContrast: false,
   },
   plugins: [
-    'expo-dev-client',
+    ...(APP_ENV === 'production' ? [] : ['expo-dev-client']),
     [
       'react-native-document-scanner-plugin',
       {
@@ -105,7 +118,7 @@ module.exports = {
     eas: {
       projectId: '86a779d7-3bdf-4af9-ab0a-0e597e113aaa',
     },
-    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000',
+    apiUrl: resolveProductionApiUrl(),
     appEnv: process.env.EXPO_PUBLIC_APP_ENV ?? process.env.APP_ENV ?? 'development',
     supabaseUrl:
       process.env.EXPO_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '',

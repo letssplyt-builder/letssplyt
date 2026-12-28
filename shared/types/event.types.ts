@@ -30,6 +30,9 @@ export interface EventRecord {
   event_date: string | null;
   total_amount: number | null;
   currency: string;
+  /** NULL = standalone Events-tab event. Set = in-group expense (E14). */
+  group_id?: string | null;
+  category?: string | null;
   status: EventStatus;
   split_mode: SplitMode | null;
   ai_stage: AiStage;
@@ -55,6 +58,8 @@ export interface EventListItem {
   creator_name?: string | null;
   /** Participant's payment_status on this event (participant role only). */
   viewer_payment_status?: string | null;
+  /** When set, this row is an in-group expense and must not appear on the Events tab. */
+  group_id?: string | null;
 }
 
 export interface EventListResponse {

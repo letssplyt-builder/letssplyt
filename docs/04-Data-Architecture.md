@@ -356,6 +356,13 @@ CREATE TABLE events (
 );
 ```
 
+**Groups (E14-S01):** standalone events keep `group_id IS NULL`. In-group expenses set `group_id` and optional `category` (migration `20261221150000_groups.sql`). They never appear on the Events tab. See §3.5b.
+
+```sql
+ALTER TABLE events ADD COLUMN group_id UUID REFERENCES groups(id) ON DELETE CASCADE;
+ALTER TABLE events ADD COLUMN category TEXT; -- NULL or slug from docs/14-Groups.md §9
+```
+
 ---
 
 ### 3.5 `event_join_tokens`
@@ -391,6 +398,89 @@ CREATE TABLE event_join_tokens (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ```
+
+---
+
+### 3.5b Groups / trips (E14-S01)
+
+Authoritative product rules: `docs/14-Groups.md`. Independent of the Events tab. Settlement grain is `group_members`, not in-group `participants.payment_status`.
+
+```sql
+-- ─────────────────────────────────────────────────────────────────────────────
+-- groups
+-- Closed trip container. Organiser (payer_id) is the only v1 writer.
+-- status: open (join + edit) → sent (messages out) → settled.
+-- Unlock after send (if not frozen) returns status to open.
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE TABLE groups (
+  id                  UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  payer_id            UUID        NOT NULL REFERENCES users(id),
+  title               TEXT        NOT NULL,
+  currency            TEXT        NOT NULL DEFAULT 'USD',
+  status              TEXT        NOT NULL DEFAULT 'open' CHECK (status IN (
+                    'open', 'sent', 'settled', 'archived'
+                  )),
+  messages_sent_at    TIMESTAMPTZ,
+  fully_settled_at    TIMESTAMPTZ,
+  deleted_at          TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- No 24h TTL: expires_at is NULL. is_active=false on Send; new token on Unlock.
+CREATE TABLE group_join_tokens (
+  id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_id    UUID        NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  token       TEXT        NOT NULL UNIQUE,
+  expires_at  TIMESTAMPTZ,
+  is_active   BOOLEAN     NOT NULL DEFAULT TRUE,
+  revoked_at  TIMESTAMPTZ,
+  scan_count  INT         NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Roster + group-level payment_status (one pay / dispute / nudge per trip).
+CREATE TABLE group_members (
+  id                      UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_id                UUID        NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id                 UUID        REFERENCES users(id),
+  guest_pii_token         UUID        REFERENCES guest_pii(id) ON DELETE SET NULL,
+  display_name            TEXT        NOT NULL,
+  join_method             TEXT        NOT NULL CHECK (join_method IN (
+                    'qr_app', 'qr_web', 'manual_phone', 'manual_name_only'
+                  )),
+  country_code            TEXT,
+  amount_owed             NUMERIC(12,3),  -- sum of in-group event shares; no second rounding
+  payment_status          TEXT        NOT NULL DEFAULT 'pending' CHECK (payment_status IN (
+                    'pending', 'self_reported', 'payer_marked', 'confirmed',
+                    'disputed', 'opted_out', 'settled'
+                  )),
+  breakdown_token         TEXT,
+  dispute_reason          TEXT,
+  disputed_at             TIMESTAMPTZ,
+  disputed_by_user_id     UUID        REFERENCES users(id),
+  message_sent_at         TIMESTAMPTZ,
+  message_delivered_at    TIMESTAMPTZ,
+  message_failed          BOOLEAN     NOT NULL DEFAULT FALSE,
+  message_channel         TEXT        CHECK (message_channel IN ('sms', 'whatsapp')),
+  payment_link_tapped_at  TIMESTAMPTZ,
+  self_reported_at        TIMESTAMPTZ,
+  self_reported_method    TEXT,
+  confirmed_at            TIMESTAMPTZ,
+  payer_marked_at         TIMESTAMPTZ,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_group_members_user_unique
+  ON group_members (group_id, user_id) WHERE user_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_group_members_guest_unique
+  ON group_members (group_id, guest_pii_token) WHERE guest_pii_token IS NOT NULL;
+CREATE UNIQUE INDEX idx_group_members_breakdown_token
+  ON group_members (breakdown_token) WHERE breakdown_token IS NOT NULL;
+```
+
+Triggers (see `20261221150000_groups.sql`): `enforce_in_group_event_matches_group` (payer_id + currency), `enforce_in_group_participant_is_member` (user_id / guest_pii_token must be on the roster), `reject_client_row_mutation` on all three tables. Realtime: `groups`, `group_members`.
 
 ---
 
@@ -1013,7 +1103,7 @@ One function, reused by all three `updated_at` triggers.
 ```sql
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Shared trigger function: set updated_at to NOW() on every row update.
--- Used by users, events, and participants.
+-- Used by users, events, participants, groups, and group_members.
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS TRIGGER AS $$
@@ -1184,6 +1274,18 @@ CREATE INDEX idx_events_payer           ON events(payer_id);
 CREATE INDEX idx_events_status          ON events(status);
 -- Time-series queries for analytics and retention metrics
 CREATE INDEX idx_events_created_at      ON events(created_at);
+-- In-group expenses (E14) — Events tab queries MUST add AND group_id IS NULL
+CREATE INDEX idx_events_group_id ON events(group_id) WHERE group_id IS NOT NULL;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- groups / group_members / group_join_tokens (E14-S01)
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE INDEX idx_groups_payer_id ON groups(payer_id);
+CREATE INDEX idx_groups_status ON groups(status);
+CREATE INDEX idx_group_join_tokens_group ON group_join_tokens(group_id);
+CREATE INDEX idx_group_join_tokens_token ON group_join_tokens(token) WHERE is_active = TRUE;
+CREATE INDEX idx_group_members_group ON group_members(group_id);
+CREATE INDEX idx_group_members_status ON group_members(payment_status);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- event_join_tokens
@@ -1865,11 +1967,12 @@ DATABASE_URL=postgres://[user]:[password]@[prd-ref].pooler.supabase.com:6543/pos
 
 ### Realtime Note
 
-Supabase Realtime is enabled only on the `participants` table (for the live member list during the join phase and the settlement progress bar). It is explicitly NOT enabled on `analytics_events`, `settlement_log`, or `notification_log` — these are write-heavy tables and streaming their changes would waste Realtime quota and bandwidth.
+Supabase Realtime is enabled on `participants` (event join + settlement), `groups` (group status), and `group_members` (group roster + settlement). It is explicitly NOT enabled on `analytics_events`, `settlement_log`, or `notification_log` — these are write-heavy tables and streaming their changes would waste Realtime quota and bandwidth.
 
 ```sql
--- Enable Realtime for participants (run in Supabase Dashboard → Database → Replication)
 ALTER PUBLICATION supabase_realtime ADD TABLE participants;
+ALTER PUBLICATION supabase_realtime ADD TABLE groups;
+ALTER PUBLICATION supabase_realtime ADD TABLE group_members;
 ```
 
 ---
@@ -2054,6 +2157,8 @@ event-members:{eventId}      — participant join/update during joining phase
                                (participants table, filter event_id=eq.{eventId})
 event-settlement:{eventId}   — payment status updates during settlement phase
                                (participants table, filter event_id=eq.{eventId}, payload includes payment_status changes)
+group-members:{groupId}      — group roster (group_members, filter group_id=eq.{groupId})
+group-status:{groupId}       — group row (groups table, filter id=eq.{groupId})
 ```
 
 **Note:** Two separate channel subscriptions are used by the mobile app: one during the joining phase (Creator watching participants join) and one during settlement (Creator watching payment statuses). Both subscribe to the same `participants` table but the client can differentiate by the channel name. The colon (`:`) is used as the separator between the channel type prefix and the eventId.

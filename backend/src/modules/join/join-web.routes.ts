@@ -1,5 +1,10 @@
 import { Router } from 'express';
 import {
+  getGroupJoinPage,
+  postGroupJoinOtpRequest,
+  postGroupJoinOtpVerify,
+} from '../groups/group-join-web.controller';
+import {
   getJoinPage,
   getJoinSuccessPage,
   postJoinOtpRequest,
@@ -7,6 +12,22 @@ import {
 } from './join-web.controller';
 
 const joinWebRoutes = Router();
+
+joinWebRoutes.get('/g/:token', (req, res, next) => {
+  void getGroupJoinPage(req, res).catch(next);
+});
+joinWebRoutes.post('/g/:token', (req, res, next) => {
+  void postGroupJoinOtpRequest(req, res).catch(next);
+});
+joinWebRoutes.post('/g/:token/otp/request', (req, res, next) => {
+  void postGroupJoinOtpRequest(req, res).catch(next);
+});
+joinWebRoutes.post('/g/:token/verify-otp', (req, res, next) => {
+  void postGroupJoinOtpVerify(req, res).catch(next);
+});
+joinWebRoutes.post('/g/:token/otp/verify', (req, res, next) => {
+  void postGroupJoinOtpVerify(req, res).catch(next);
+});
 
 joinWebRoutes.get('/:token', (req, res, next) => {
   void getJoinPage(req, res).catch(next);

@@ -21,7 +21,7 @@ import { SplitPathToggle, type SplitPath } from '../../components/splits/SplitPa
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { splitActionBarFooterStyle } from '../../constants/layout';
 import { useAppInsets } from '../../hooks/useAppInsets';
-import type { EventsStackParamList } from '../../navigation/types';
+import type { ReceiptSplitFlowParamList } from '../../navigation/types';
 import * as eventService from '../../services/event.service';
 import * as splitsService from '../../services/splits.service';
 import { useSplitStore } from '../../store/splitStore';
@@ -48,7 +48,7 @@ import {
   allItemsAssigned,
 } from './splitEntry.utils';
 
-type Props = NativeStackScreenProps<EventsStackParamList, 'SplitEntry'>;
+type Props = NativeStackScreenProps<ReceiptSplitFlowParamList, 'SplitEntry'>;
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({

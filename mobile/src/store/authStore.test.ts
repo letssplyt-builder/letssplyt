@@ -210,6 +210,34 @@ describe('authStore', () => {
     expect(useAuthStore.getState().storageMode).toBe('biometric');
   });
 
+  it('logout clears local session even when Supabase signOut never resolves', async () => {
+    mockSignOut.mockImplementation((options?: { scope?: string }) => {
+      if (options?.scope === 'local') {
+        return Promise.resolve();
+      }
+      return new Promise(() => undefined);
+    });
+
+    await useAuthStore.getState().applyAuthResponse({
+      access_token: 'token',
+      refresh_token: 'refresh',
+      expires_in: 3600,
+      user: {
+        id: 'user-1',
+        display_name: 'Alex',
+        avatar_colour: '#4F46E5',
+        is_new_user: false,
+      },
+    });
+
+    await useAuthStore.getState().logout();
+
+    expect(mockSignOut).toHaveBeenCalled();
+    expect(useAuthStore.getState().session).toBeNull();
+    expect(useAuthStore.getState().hasStoredCredentials).toBe(false);
+    expect(useAuthStore.getState().isUnlocked).toBe(false);
+  });
+
   it('logout signs out of Supabase and clears stored tokens', async () => {
     await useAuthStore.getState().applyAuthResponse({
       access_token: 'token',

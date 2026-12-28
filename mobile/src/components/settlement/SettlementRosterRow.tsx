@@ -30,6 +30,7 @@ interface SettlementRosterRowProps {
   onSwipeHintPlayed?: () => void;
   onDispute?: () => void;
   onMarkCash?: () => void;
+  onPress?: () => void;
 }
 
 const SWIPE_HINT_OPEN_MS = 720;
@@ -255,6 +256,7 @@ export function SettlementRosterRow({
   onSwipeHintPlayed,
   onDispute,
   onMarkCash,
+  onPress,
 }: SettlementRosterRowProps) {
   const { theme } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
@@ -496,7 +498,11 @@ export function SettlementRosterRow({
   });
 
   const rowBody = (
-    <View
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={onPress ? `${displayName} details` : undefined}
+      onPress={onPress}
+      disabled={!onPress}
       style={[
         styles.card,
         isSelf && styles.selfRow,
@@ -526,7 +532,7 @@ export function SettlementRosterRow({
       <Text style={styles.amount} numberOfLines={1}>
         {formatMoney(amountOwed, currency)}
       </Text>
-    </View>
+    </Pressable>
   );
 
   if (!hasSwipeActions) {

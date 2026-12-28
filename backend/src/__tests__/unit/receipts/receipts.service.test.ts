@@ -46,6 +46,21 @@ describe('receipts.service', () => {
       });
     });
 
+    it('allows upload when an in-group event is still open', async () => {
+      mockSupabase.__setMockResultForTable('events', {
+        data: {
+          ...LOCKED_EVENT_ROW,
+          status: 'open',
+          group_id: 'group-11111111-1111-1111-1111-111111111111',
+        },
+        error: null,
+      });
+
+      const result = await createReceiptUploadUrl(USER_ID, EVENT_ID);
+
+      expect(result.storage_path).toMatch(new RegExp(`^${EVENT_ID}/[0-9a-f-]+\\.jpg$`));
+    });
+
     it('returns 400 when event status is not locked', async () => {
       mockSupabase.__setMockResultForTable('events', {
         data: { ...LOCKED_EVENT_ROW, status: 'open' },

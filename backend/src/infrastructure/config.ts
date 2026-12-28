@@ -58,11 +58,26 @@ export function resolveAppUrl(
   return appBaseUrl;
 }
 
+export function assertRedisConfiguredForAppEnv(
+  appEnv: AppEnv,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (appEnv !== 'staging' && appEnv !== 'production') {
+    return;
+  }
+  if (!env.UPSTASH_REDIS_REST_URL?.trim() || !env.UPSTASH_REDIS_REST_TOKEN?.trim()) {
+    throw new Error(
+      'UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required in production/staging',
+    );
+  }
+}
+
 /** Validate and cache typed config from process.env. Call at server boot. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const appEnv = validateStartupEnv(env);
   const { corsOrigins, appBaseUrl } = resolveAppDomainConfig(env.APP_DOMAIN, appEnv);
   const appUrl = resolveAppUrl(env.APP_URL, appEnv, appBaseUrl);
+  assertRedisConfiguredForAppEnv(appEnv, env);
   cachedConfig = { appEnv, corsOrigins, appBaseUrl, appUrl };
   return cachedConfig;
 }

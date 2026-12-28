@@ -1,9 +1,11 @@
 import { CommonActions } from '@react-navigation/native';
 import {
+  closeGroupDetailToList,
   closePostCreateQrAndOpenEventDetail,
   navigateFromNotification,
   navigateToHomeTab,
   openEventDetail,
+  openGroupDetail,
 } from '../../../navigation/eventNavigation';
 
 function createMockNavigation(routeNames: string[], index = 0, parent?: unknown) {
@@ -109,6 +111,35 @@ describe('eventNavigation', () => {
     navigateToHomeTab(navigation as never);
 
     expect(tabNavigate).toHaveBeenCalledWith('HomeTab', { screen: 'Home' });
+  });
+
+  it('openGroupDetail keeps the Groups list under GroupDetail', () => {
+    const tabNavigate = jest.fn();
+    const tabNavigation = {
+      navigate: tabNavigate,
+      getState: jest.fn(() => ({
+        routeNames: ['HomeTab', 'EventsTab', 'GroupsTab'],
+        index: 0,
+      })),
+      getParent: jest.fn(),
+    };
+    const { navigation } = createMockNavigation(['Home', 'MemberDetail'], 1, tabNavigation);
+
+    openGroupDetail(navigation as never, 'group-1', 'creator');
+
+    expect(tabNavigate).toHaveBeenCalledWith('GroupsTab', {
+      screen: 'GroupDetail',
+      params: { groupId: 'group-1', role: 'creator' },
+      initial: false,
+    });
+  });
+
+  it('closeGroupDetailToList opens the Groups list on the Groups stack', () => {
+    const { navigation, navigate } = createMockNavigation(['Groups', 'GroupDetail'], 1);
+
+    closeGroupDetailToList(navigation as never);
+
+    expect(navigate).toHaveBeenCalledWith('Groups');
   });
 
   it('closePostCreateQrAndOpenEventDetail dismisses QR then opens event detail', () => {
