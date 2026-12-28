@@ -1,28 +1,56 @@
 import { describe, expect, it } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GROUP_EVENT_CATEGORIES } from '@letssplyt/shared/group.types';
+import {
+  GROUP_EVENT_CATEGORIES,
+  GROUP_EVENT_CATEGORY_CHOICES,
+} from '@letssplyt/shared/group.types';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const MIGRATION = path.join(REPO_ROOT, 'supabase', 'migrations', '20261221150000_groups.sql');
+const MIGRATIONS_DIR = path.join(REPO_ROOT, 'supabase', 'migrations');
 const SPEC = path.join(REPO_ROOT, 'docs', '14-Groups.md');
 
 function extractCategorySlugsFromSql(sql: string): string[] {
   const check = sql.match(/ADD CONSTRAINT events_category_check CHECK \(([\s\S]*?)\);/);
   if (!check) {
-    throw new Error('events_category_check not found in groups migration');
+    return [];
   }
   return [...check[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 }
 
-function extractCategorySlugsFromSpec(markdown: string): string[] {
+function latestCategoryCheckSlugs(): string[] {
+  const files = fs
+    .readdirSync(MIGRATIONS_DIR)
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
+  let slugs: string[] = [];
+  for (const file of files) {
+    const extracted = extractCategorySlugsFromSql(
+      fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'),
+    );
+    if (extracted.length > 0) {
+      slugs = extracted;
+    }
+  }
+  if (slugs.length === 0) {
+    throw new Error('events_category_check not found in migrations');
+  }
+  return slugs;
+}
+
+function extractPickerSlugsFromSpec(markdown: string): string[] {
   const section = markdown.split('## 9. Optional event categories')[1]?.split('## 10.')[0];
   if (!section) {
     throw new Error('docs/14-Groups.md §9 not found');
   }
-  const inline = section.match(/`([a-z_]+)`/g);
+  const picker = section.split('**Picker')[1]?.split('Adding a slug')[0];
+  if (!picker) {
+    throw new Error('picker list not found in docs/14-Groups.md §9');
+  }
+  const inline = picker.match(/`([a-z]+)`/g);
   if (!inline) {
-    throw new Error('no category slugs in docs/14-Groups.md §9');
+    throw new Error('no picker slugs in docs/14-Groups.md §9');
   }
   return [...new Set(inline.map((s) => s.slice(1, -1)))];
 }
@@ -58,11 +86,15 @@ describe('E14-S01 groups schema migration', () => {
     expect(sql).not.toMatch(/expires_at\s+TIMESTAMPTZ\s+NOT NULL/);
   });
 
-  it('category CHECK list matches docs/14-Groups.md §9 and GROUP_EVENT_CATEGORIES', () => {
-    const fromSql = extractCategorySlugsFromSql(sql);
-    const fromSpec = extractCategorySlugsFromSpec(spec);
-    expect(fromSql).toEqual([...GROUP_EVENT_CATEGORIES]);
-    expect(fromSpec).toEqual([...GROUP_EVENT_CATEGORIES]);
+  it('category CHECK list matches GROUP_EVENT_CATEGORIES (additive across migrations)', () => {
+    expect(latestCategoryCheckSlugs()).toEqual([...GROUP_EVENT_CATEGORIES]);
+  });
+
+  it('picker majors in docs/14-Groups.md §9 match GROUP_EVENT_CATEGORY_CHOICES', () => {
+    expect(extractPickerSlugsFromSpec(spec)).toEqual([...GROUP_EVENT_CATEGORY_CHOICES]);
+    expect(GROUP_EVENT_CATEGORY_CHOICES.every((slug) => GROUP_EVENT_CATEGORIES.includes(slug))).toBe(
+      true,
+    );
   });
 
   it('enforces in-group event payer_id and currency against the parent group', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { parseJoinPath } from '../../../navigation/joinDeepLink';
+import { isExpoRuntimeUrl, parseJoinPath } from '../../../navigation/joinDeepLink';
 
 describe('parseJoinPath', () => {
   it('routes /join/g/:token as a group join, not an event join', () => {
@@ -23,5 +23,21 @@ describe('parseJoinPath', () => {
       kind: 'event',
       token: 'event-token-xyz',
     });
+  });
+});
+
+describe('isExpoRuntimeUrl', () => {
+  it('ignores Expo development-client launch URLs', () => {
+    expect(
+      isExpoRuntimeUrl(
+        'exp+letssplyt://expo-development-client/?url=http%3A%2F%2F10.0.0.133%3A8081',
+      ),
+    ).toBe(true);
+    expect(isExpoRuntimeUrl('exp://10.0.0.133:8081')).toBe(true);
+  });
+
+  it('does not ignore real join links', () => {
+    expect(isExpoRuntimeUrl('https://letssplyt.com/join/g/trip-token')).toBe(false);
+    expect(isExpoRuntimeUrl('letssplyt://join/abc')).toBe(false);
   });
 });

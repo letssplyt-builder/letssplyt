@@ -3,6 +3,7 @@ import logger from '../../infrastructure/logger';
 import { supabaseAdmin } from '../../infrastructure/supabase';
 import {
   assertEventOwner,
+  eventBelongsToGroup,
   fetchEventRow,
   type EventRowWithReceiptFields,
 } from './event.service';
@@ -148,7 +149,7 @@ export async function resetEventExpenses(
   const eventRow = await fetchEventRow(eventId);
   await assertEventOwner(eventRow, userId);
 
-  if (eventRow.status !== 'locked') {
+  if (!eventBelongsToGroup(eventRow) && eventRow.status !== 'locked') {
     throw Errors.conflict('Expenses can only be reset on a locked event', 'EVENT_NOT_LOCKED');
   }
 

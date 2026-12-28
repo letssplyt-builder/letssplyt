@@ -23,6 +23,7 @@ import settlementRoutes from './modules/settlement/settlement.routes';
 import twilioWebhookRouter from './modules/webhooks/twilio.routes';
 import telnyxWebhookRouter from './modules/webhooks/telnyx.routes';
 import breakdownRoutes from './modules/messages/breakdown.routes';
+import groupBreakdownRoutes from './modules/groups/group-breakdown.routes';
 import nudgePageRoutes from './modules/messages/nudge-page.routes';
 import jobsRoutes from './modules/jobs/jobs.routes';
 import analyticsRoutes from './modules/analytics/analytics.routes';
@@ -97,6 +98,8 @@ app.use('/api/v1/webhooks/telnyx', telnyxWebhookRouter);
 app.use('/webhooks/telnyx', telnyxWebhookRouter);
 
 app.use('/join', htmlSecurityHeaders, joinWebRoutes);
+app.use('/split/g', htmlSecurityHeaders, groupBreakdownRoutes);
+app.use('/s/g', htmlSecurityHeaders, groupBreakdownRoutes);
 app.use('/split', htmlSecurityHeaders, breakdownRoutes);
 app.use('/s', htmlSecurityHeaders, breakdownRoutes);
 app.use('/nudge', htmlSecurityHeaders, nudgePageRoutes);

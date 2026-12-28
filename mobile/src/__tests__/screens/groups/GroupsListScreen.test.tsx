@@ -45,19 +45,72 @@ describe('GroupsListScreen', () => {
           created_at: '2026-12-21T00:00:00.000Z',
           role: 'creator',
         },
+        {
+          id: 'group-2',
+          title: 'Austin',
+          status: 'sent',
+          currency: 'USD',
+          created_at: '2026-12-20T00:00:00.000Z',
+          role: 'member',
+        },
+        {
+          id: 'group-3',
+          title: 'Old Ski',
+          status: 'settled',
+          currency: 'USD',
+          created_at: '2026-11-01T00:00:00.000Z',
+          role: 'creator',
+        },
       ],
       next_cursor: null,
       has_more: false,
     });
   });
 
-  it('lists created trips from GET /groups', async () => {
+  it('renders You created | You joined | Settled tabs', async () => {
+    render(<GroupsListScreen navigation={navigation} route={{ key: 'g', name: 'Groups', params: undefined }} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('You created')).toBeTruthy();
+      expect(screen.getByText('You joined')).toBeTruthy();
+      expect(screen.getByText('Settled')).toBeTruthy();
+    });
+  });
+
+  it('lists created active trips on You created', async () => {
     render(<GroupsListScreen navigation={navigation} route={{ key: 'g', name: 'Groups', params: undefined }} />);
 
     await waitFor(() => {
       expect(screen.getByText('Tahoe')).toBeTruthy();
     });
+    expect(screen.queryByText('Austin')).toBeNull();
+    expect(screen.queryByText('Old Ski')).toBeNull();
     expect(groupService.fetchGroups).toHaveBeenCalled();
+  });
+
+  it('lists joined active trips on You joined', async () => {
+    render(<GroupsListScreen navigation={navigation} route={{ key: 'g', name: 'Groups', params: undefined }} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Tahoe')).toBeTruthy();
+    });
+    fireEvent.press(screen.getByText('You joined'));
+    expect(screen.getByText('Austin')).toBeTruthy();
+    expect(screen.queryByText('Tahoe')).toBeNull();
+    expect(screen.queryByText('Old Ski')).toBeNull();
+  });
+
+  it('lists settled trips on Settled', async () => {
+    render(<GroupsListScreen navigation={navigation} route={{ key: 'g', name: 'Groups', params: undefined }} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Tahoe')).toBeTruthy();
+    });
+    fireEvent.press(screen.getByText('Settled'));
+    expect(screen.getByText('Old Ski')).toBeTruthy();
+    expect(screen.getByText('Trips you created · 1')).toBeTruthy();
+    expect(screen.queryByText('Tahoe')).toBeNull();
+    expect(screen.queryByText('Austin')).toBeNull();
   });
 
   it('creates a trip and opens GroupDetail', async () => {

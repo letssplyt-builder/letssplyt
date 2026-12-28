@@ -6,6 +6,11 @@ import type {
 } from '@letssplyt/shared/event.types';
 import { isViewerPaymentComplete } from './settlementDisplay';
 
+/** Events tab must never show in-group expenses (docs/14-Groups.md §12.36). */
+export function isStandaloneEvent(event: { group_id?: string | null }): boolean {
+  return event.group_id == null || event.group_id === '';
+}
+
 export function statusChipLabel(
   status: EventStatus,
   options?: {

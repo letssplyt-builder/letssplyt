@@ -2,7 +2,7 @@ import type { LinkingOptions } from '@react-navigation/native';
 import * as Linking from 'expo-linking';
 import { useAuthStore } from '../store/authStore';
 import { useJoinStore } from '../store/joinStore';
-import { parseJoinPath } from './joinDeepLink';
+import { isExpoRuntimeUrl, parseJoinPath } from './joinDeepLink';
 import { navigationRef } from './navigationRef';
 import type { RootStackParamList } from './types';
 
@@ -68,11 +68,12 @@ export const linking: LinkingOptions<RootStackParamList> = {
   },
   async getInitialURL() {
     const url = await Linking.getInitialURL();
-    if (!url) return null;
+    if (!url || isExpoRuntimeUrl(url)) return null;
     return handleJoinDeepLink(url);
   },
   subscribe(listener) {
     const subscription = Linking.addEventListener('url', ({ url }) => {
+      if (isExpoRuntimeUrl(url)) return;
       const handled = handleJoinDeepLink(url);
       if (handled) listener(handled);
     });

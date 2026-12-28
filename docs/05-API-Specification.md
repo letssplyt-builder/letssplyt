@@ -607,6 +607,8 @@ Detailed group: roster (`display_name` only), in-group events, incomplete events
     payment_status: string;
     amount_owed: number | null;
     is_organiser: boolean;
+    user_id: string | null;
+    self_reported_method: string | null;
   }>;
   events: Array<{
     id: string;
@@ -616,6 +618,7 @@ Detailed group: roster (`display_name` only), in-group events, incomplete events
     split_complete: boolean; // total_amount set and every participant has amount_owed
     currency: string;
     created_at: string;
+    member_ids: string[]; // group_members.id values currently on this expense
   }>;
   incomplete_events: Array<{ id: string; title: string }>;
   join_url: string | null;
@@ -661,6 +664,178 @@ Same PII rules as event manual add (`hashPhone` / `encrypt`). No “added to gro
 **Errors:**
 - `400 CANNOT_REMOVE_ORGANISER`
 - `409 MEMBER_ON_EVENTS` — `{ error: { code, message, details: { events: Array<{ id, title }> } } }`
+
+### GET `/groups/:id/members/:memberId`
+**Auth:** `[AUTH]` owner or member of the group
+
+Expenses this member is on (their stored `participants.amount_owed` per in-group event) plus, when a `breakdown_token` exists, the same split link guests receive. **`breakdown_url` is returned only to the organiser or that member** (never another member’s secret URL). No phone numbers.
+
+**Response `200`:**
+```typescript
+{
+  member_id: string;
+  display_name: string;
+  is_organiser: boolean;
+  payment_status: string;
+  amount_owed: number | null;
+  currency: string;
+  join_method: string;
+  breakdown_url: string | null; // https://{APP_DOMAIN}/s/g/{token}
+  expenses: Array<{
+    event_id: string;
+    title: string;
+    category: string | null;
+    amount_owed: number | null;
+    currency: string;
+    split_complete: boolean;
+  }>;
+}
+```
+
+### POST `/groups/:id/settlement/cash/:memberId`
+**Auth:** `[AUTH]` `[PAYER]` (group owner)
+
+Same as Event Detail swipe **Paid**: `pending` → `payer_marked` → `confirmed` on **`group_members` only**. Does **not** change in-group `participants.payment_status`. Requires `messages_sent_at`. `payment_method` is `cash` | `zelle` | `bank_transfer` | `other`. Optional `note` max 200 (same as events).
+
+**Request body:** `{ payment_method: "cash"; note?: string }`
+
+**Response `200`:** `{ member_id, payment_status: "confirmed", group_fully_settled: boolean }`
+
+**Errors:** `409 GROUP_NOT_SENT`, `409 INVALID_PAYMENT_STATUS`, `403 FORBIDDEN`
+
+### POST `/groups/:id/settlement/:memberId/dispute`
+**Auth:** `[AUTH]` `[PAYER]` (group owner)
+
+Same as Event Detail swipe **Dispute**: `confirmed` or `self_reported` → `disputed` on **`group_members` only**. Optional `note` max 200 stored as `dispute_reason`. Reverts `groups.status` from `settled` to `sent` if needed.
+
+**Request body:** `{ note?: string }`
+
+**Response `200`:** `{ member_id, payment_status: "disputed" }`
+
+### POST `/groups/:id/events`
+**Auth:** `[AUTH]` `[PAYER]` (group owner) | **Built in:** E14-S05
+
+Create an in-group expense. Organiser is always a participant. Every `member_id` must already be a `group_member`. No join token. Event `status` stays `open`; receipt scan and split confirm skip event lock. Group must be `open` in v1 (sent + unlocked lands in E14-S07).
+
+**Request body:**
+```typescript
+{
+  title: string; // max 100 chars
+  category?: string | null; // optional; slug from docs/14-Groups.md §9
+  member_ids: string[]; // group_members.id values; organiser is added even if omitted
+}
+```
+
+**Response `201`:**
+```typescript
+{
+  id: string;
+  title: string;
+  status: 'open';
+  group_id: string;
+  category: string | null;
+  currency: string;
+}
+```
+
+**Errors:**
+- `400 VALIDATION_ERROR` — invalid or unknown category slug
+- `400 MEMBER_NOT_IN_GROUP` — a member_id is not in this group
+- `409 GROUP_NOT_OPEN` — group is not open
+- `403 FORBIDDEN` — not owner
+
+Standalone event routes that lock or send messages reject in-group events with `400 EVENT_BELONGS_TO_GROUP` (`POST /events/:id/lock`, `POST /events/:id/messages/send`, `GET /events/:id/messages/preview`). Receipt upload/parse/confirm and split confirm **are allowed** without locking when `events.group_id` is set. After split confirm, `group_members.amount_owed` is the sum of that member's stored `participants.amount_owed` via `toMinorUnits` / `fromMinorUnits` (no second rounding pass).
+
+### POST `/groups/:id/events/:eventId/members`
+**Auth:** `[AUTH]` `[PAYER]` (group owner)
+
+Replace who is on an in-group expense. `member_ids` is the **desired roster** (group_members.id values). The organiser is always kept even if omitted. Members not in the list are removed from **this expense only** (participant row deleted; `guest_pii` is not deleted). Newly added members get `amount_owed` null. Does **not** run `splitCalculator`. If anyone is removed and the expense already had a total or shares, remaining `amount_owed` values on this expense are nulled (`split_invalidated: true`) so a stale split cannot look complete. Group must be `open`. No push/SMS.
+
+**Request body:**
+```typescript
+{
+  member_ids: string[]; // desired group_members.id values; organiser always included
+}
+```
+
+**Response `200`:**
+```typescript
+{
+  added: Array<{ id: string; display_name: string }>;
+  removed: Array<{ id: string; display_name: string }>;
+  split_invalidated: boolean;
+}
+```
+
+**Errors:**
+- `400 VALIDATION_ERROR`
+- `400 MEMBER_NOT_IN_GROUP`
+- `404 NOT_FOUND` — event missing or not in this group
+- `409 GROUP_NOT_OPEN`
+- `403 FORBIDDEN` — not owner
+
+### GET `/groups/:id/messages/preview`
+**Auth:** `[AUTH]` `[PAYER]` (group owner) | **Built in:** E14-S06
+
+Assembles the same SMS each owing member would receive on Send — **without sending**. Does **not** call event `GET /events/:id/messages/preview` or A3. Completeness gates match Send (`NO_GROUP_EVENTS`, `INCOMPLETE_GROUP_EVENTS`, `GROUP_NOT_OPEN`). Organiser is omitted. `$0`, no-phone, and opted-out members are listed in `skipped` (no phone numbers). SMS-eligible members get a real `breakdown_url` (`https://{APP_DOMAIN}/s/g/{token}`; token allocated on `group_members.breakdown_token` if missing). Body uses this group's amount + `Pay: /s/g/{token}`. Preview does **not** require a payment handle (`PAYMENT_HANDLE_REQUIRED` is Send-only).
+
+**Response `200`:**
+```typescript
+{
+  currency: string;
+  previews: Array<{
+    member_id: string;
+    display_name: string;
+    amount_owed: number;
+    message_text: string;
+    channel: "sms" | "whatsapp";
+    breakdown_url: string;
+  }>;
+  skipped: Array<{
+    member_id: string;
+    display_name: string;
+    reason: "zero_share" | "no_phone" | "opt_out";
+  }>;
+}
+```
+
+**Errors:**
+- `400 NO_GROUP_EVENTS`
+- `400 INCOMPLETE_GROUP_EVENTS` — `details.events` lists unfinished expenses
+- `409 GROUP_NOT_OPEN`
+- `403 FORBIDDEN` — not owner
+
+### POST `/groups/:id/send`
+**Auth:** `[AUTH]` `[PAYER]` (group owner) | **Built in:** E14-S06
+
+Freeze join and send **one** SMS/push per group member who owes. Does **not** call event `POST /messages/send`. Completeness: every in-group event must have a total, every participant share, and shares must satisfy the calculator invariant (sum = total ± 1 minor unit). Zero events → `400 NO_GROUP_EVENTS`. Incomplete events → `400 INCOMPLETE_GROUP_EVENTS` with `{ events: [{ id, title }] }`. Skip `$0` (`skipped_zero_share`) and no-phone / name-only (`skipped_no_phone`). Allocate `group_members.breakdown_token` if missing. SMS body is **this group's** amount + `Pay: https://{APP_DOMAIN}/s/g/{token}` (long path `/split/g/{token}` also served). No MMS. Sets `groups.status=sent`, `messages_sent_at`, deactivates join tokens. Push to app members only on Send.
+
+**Response `200`:**
+```typescript
+{
+  sent_count: number;
+  skipped_count: number;
+  failed_count: number;
+  results: Array<{
+    member_id: string;
+    status: "sent" | "skipped_opt_out" | "skipped_no_phone" | "skipped_zero_share" | "failed";
+    twilio_sid?: string;
+  }>;
+  group_status: "sent";
+}
+```
+
+**Errors:**
+- `400 NO_GROUP_EVENTS`
+- `400 INCOMPLETE_GROUP_EVENTS` — `details.events` lists unfinished expenses
+- `409 GROUP_NOT_OPEN`
+- `409 PAYMENT_HANDLE_REQUIRED` — organiser has no handle and at least one SMS-eligible member (`join_method !== manual_name_only`, not the payer, `amount_owed > 0`)
+- `403 FORBIDDEN` — not owner
+
+### GET `/split/g/:token`
+**Auth:** `[NO AUTH]` | **Built in:** E14-S06
+
+Server-rendered HTML group breakdown (alias `GET /s/g/:token`). Same security headers as event `/split/:token`. Sections only for in-group events the viewer is on; organiser row; group total from stored `group_members.amount_owed`; Also unpaid via prior-outstanding (unpaid standalone events **and** other unpaid groups, same organiser, USD, pending/disputed, excluding this group). Pay links use combined `pay_amount`. No phone numbers in HTML.
 
 ### GET `/join/g/:token`
 **Auth:** `[NO AUTH]` | **Built in:** E14-S03
@@ -711,7 +886,7 @@ In-app join. Creates `group_members` with `join_method='qr_app'` and `user_id=re
 ### GET `/events`
 **Auth:** `[AUTH]`
 
-Returns all events the user is payer of or participant in, sorted by created_at desc.
+Returns all **standalone** events the user is payer of or participant in (`events.group_id IS NULL`), sorted by created_at desc. In-group expenses never appear here — they are listed on `GET /groups/:id`.
 
 // Cursor-based pagination preferred over offset — consistent results under concurrent inserts.
 // Mobile Events tab uses two sections: `role=creator` ("Events you created") and `role=participant` ("Events you joined"). Settled events collapsed client-side per section.
@@ -967,12 +1142,15 @@ Implemented via Postgres function `reset_event_expenses_data(p_event_id)` when t
 ### DELETE `/events/:eventId`
 **Auth:** `[AUTH]` | `[PAYER]` | Allowed only when `messages_sent_at` IS NULL
 
-Hard-deletes the event and cascaded child rows (participants, join tokens, receipt items, assignments, audit log). Also deletes `guest_pii` rows for event participants, `notification_log` / `settlement_log` rows for the event, and all objects under Storage `receipts/{eventId}/`.
+Hard-deletes the event and cascaded child rows (participants, join tokens, receipt items, assignments, audit log). Also deletes `notification_log` / `settlement_log` rows for the event, and all objects under Storage `receipts/{eventId}/`.
+
+Standalone events also delete `guest_pii` rows for those participants. **In-group expenses** (`events.group_id` set) do **not** delete `guest_pii` (tokens are shared with `group_members`). After delete, `group_members.amount_owed` is recomputed as the sum of remaining stored shares (or `NULL` if no calculated in-group events remain). Trip must be `status='open'`.
 
 **Response `204`:** no body
 
 **Error codes:**
 - `EVENT_MESSAGES_ALREADY_SENT` 409 — payment request messages were already sent
+- `GROUP_NOT_OPEN` 409 — in-group expense; trip is not open
 - `FORBIDDEN` 403 — caller is not the payer
 - `NOT_FOUND` 404 — event does not exist or already deleted
 
@@ -1750,7 +1928,7 @@ Returns all amounts the authenticated user owes to others.
 ### GET `/settlement/member/:userId`
 **Auth:** `[AUTH]` | **Built in:** E09-S02
 
-Member detail screen (registered counterparty). Only events with a **direct payer↔participant** relationship between viewer and `:userId`.
+Member detail screen (registered counterparty). Standalone events with a **direct payer↔participant** relationship between viewer and `:userId` (`events.group_id IS NULL`), plus **group** rows for trips they share (`kind: 'group'`, `group_id`, amount from `group_members.amount_owed`). In-group expenses are not listed individually.
 
 **Response `200`:**
 ```typescript
@@ -1763,22 +1941,26 @@ Member detail screen (registered counterparty). Only events with a **direct paye
   net_amount_minor_units: number;   // signed: positive = they owe you net
   currency: "USD";
   outstanding: Array<{
-    event_id: string;
-    event_title: string;
+    kind?: "event" | "group";
+    event_id: string | null;
+    group_id?: string | null;
+    event_title: string;            // event title or group title
     event_date: string | null;
     amount_minor_units: number;
     direction: "owed_to_me" | "i_owe";
     payment_status: PaymentStatus;
-    participant_id: string;         // row to act on in Event Detail / settlement APIs
+    participant_id: string | null;  // event participant or group_members.id
   }>;
   history: Array<{
-    event_id: string;
+    kind?: "event" | "group";
+    event_id: string | null;
+    group_id?: string | null;
     event_title: string;
     event_date: string | null;
     amount_minor_units: number;
     direction: "owed_to_me" | "i_owe";
     payment_status: PaymentStatus;    // confirmed, settled, or zero outstanding
-    participant_id: string;
+    participant_id: string | null;
   }>;
 }
 ```
@@ -2166,6 +2348,13 @@ Android Digital Asset Links JSON. Required for App Links (Android). The backend 
 | DELETE | /groups/:id | AUTH PAYER | — |
 | POST | /groups/:id/members/manual | AUTH PAYER | — |
 | DELETE | /groups/:id/members/:memberId | AUTH PAYER | — |
+| GET | /groups/:id/members/:memberId | AUTH | — |
+| POST | /groups/:id/settlement/cash/:memberId | AUTH PAYER | — |
+| POST | /groups/:id/settlement/:memberId/dispute | AUTH PAYER | — |
+| GET | /groups/:id/messages/preview | AUTH PAYER | — |
+| POST | /groups/:id/send | AUTH PAYER | — |
+| GET | /split/g/:token | NO AUTH | — |
+| GET | /s/g/:token | NO AUTH | — |
 | GET | /join/g/:token | NO AUTH | — |
 | POST | /join/g/:token | NO AUTH | — |
 | POST | /join/g/:token/otp/request | NO AUTH | 3/phone/10min, 20/IP/hr |

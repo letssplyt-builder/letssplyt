@@ -280,7 +280,13 @@ jobs:
 
 ### On Merge to `main`
 
-**File:** `.github/workflows/deploy-production.yml`
+**File:** `.github/workflows/deploy-production.yml` (Android-first: this workflow deploys the **backend** only. Play Store AABs are `.github/workflows/eas-production.yml`, Android only, `workflow_dispatch`.)
+
+Implemented in the repo. GitHub Environment `production` must require a reviewer. Set secrets `SUPABASE_DB_URL_PRODUCTION`, `RAILWAY_PRODUCTION_TOKEN`, and `PRODUCTION_HEALTH_URL` (full URL to `GET /api/v1/health`, not a hardcoded `api.letssplyt.com`).
+
+The YAML below is the original spec; prefer the committed workflow file if they differ.
+
+**File (spec):** `.github/workflows/deploy-production.yml`
 
 ```yaml
 name: Deploy to Production

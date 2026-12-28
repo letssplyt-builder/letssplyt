@@ -1,9 +1,11 @@
 import { randomBytes } from 'crypto';
 import type {
   CreateGroupResponse,
+  GroupCategory,
   GroupDetailResponse,
   GroupListItem,
   GroupListResponse,
+  GroupMemberDetailResponse,
   GroupRosterMember,
   GroupStatus,
   InGroupEventSummary,
@@ -13,6 +15,9 @@ import { AppError, Errors, NotFoundError } from '../../infrastructure/errors';
 import { getConfig } from '../../infrastructure/config';
 import { supabaseAdmin } from '../../infrastructure/supabase';
 import { deleteReceiptImagesForEvent } from '../events/event-storage.cleanup';
+import { eventSplitIsComplete } from './group-split-complete';
+import { memberIsOnEvent } from './group-member-match';
+import { buildGroupBreakdownUrl } from '../messages/breakdown-url';
 
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 50;
@@ -333,17 +338,20 @@ async function resolveMemberDisplayNames(
 function isEventSplitComplete(
   totalAmount: number | null,
   amounts: Array<number | null>,
+  currency: string,
 ): boolean {
-  if (totalAmount == null) {
-    return false;
-  }
-  if (amounts.length === 0) {
-    return false;
-  }
-  return amounts.every((amount) => amount != null);
+  return eventSplitIsComplete(totalAmount, amounts, currency);
 }
 
-async function fetchInGroupEventSummaries(groupId: string): Promise<InGroupEventSummary[]> {
+async function fetchInGroupEventSummaries(
+  groupId: string,
+  members: Array<{
+    id: string;
+    user_id: string | null;
+    guest_pii_token: string | null;
+    display_name: string;
+  }>,
+): Promise<InGroupEventSummary[]> {
   const { data: eventRows, error: eventError } = await supabaseAdmin
     .from('events')
     .select('id, title, category, total_amount, currency, created_at')
@@ -371,7 +379,7 @@ async function fetchInGroupEventSummaries(groupId: string): Promise<InGroupEvent
   const eventIds = events.map((row) => row.id);
   const { data: participantRows, error: participantError } = await supabaseAdmin
     .from('participants')
-    .select('event_id, amount_owed')
+    .select('event_id, amount_owed, user_id, guest_pii_token, display_name')
     .in('event_id', eventIds);
 
   if (participantError) {
@@ -379,25 +387,51 @@ async function fetchInGroupEventSummaries(groupId: string): Promise<InGroupEvent
   }
 
   const amountsByEvent = new Map<string, Array<number | null>>();
+  const participantsByEvent = new Map<
+    string,
+    Array<{
+      user_id: string | null;
+      guest_pii_token: string | null;
+      display_name: string | null;
+    }>
+  >();
   for (const id of eventIds) {
     amountsByEvent.set(id, []);
+    participantsByEvent.set(id, []);
   }
   for (const row of participantRows ?? []) {
     const eventId = row.event_id as string;
     const list = amountsByEvent.get(eventId) ?? [];
     list.push((row.amount_owed as number | null) ?? null);
     amountsByEvent.set(eventId, list);
+    const people = participantsByEvent.get(eventId) ?? [];
+    people.push({
+      user_id: (row.user_id as string | null) ?? null,
+      guest_pii_token: (row.guest_pii_token as string | null) ?? null,
+      display_name: (row.display_name as string | null) ?? null,
+    });
+    participantsByEvent.set(eventId, people);
   }
 
-  return events.map((row) => ({
-    id: row.id,
-    title: row.title,
-    category: row.category ?? null,
-    total_amount: row.total_amount,
-    split_complete: isEventSplitComplete(row.total_amount, amountsByEvent.get(row.id) ?? []),
-    currency: row.currency,
-    created_at: row.created_at,
-  }));
+  return events.map((row) => {
+    const people = participantsByEvent.get(row.id) ?? [];
+    return {
+      id: row.id,
+      title: row.title,
+      category: row.category ?? null,
+      total_amount: row.total_amount,
+      split_complete: isEventSplitComplete(
+        row.total_amount,
+        amountsByEvent.get(row.id) ?? [],
+        row.currency,
+      ),
+      currency: row.currency,
+      created_at: row.created_at,
+      member_ids: members
+        .filter((member) => memberIsOnEvent(member, people, members))
+        .map((member) => member.id),
+    };
+  });
 }
 
 export async function getGroupById(userId: string, groupId: string): Promise<GroupDetailResponse> {
@@ -406,7 +440,9 @@ export async function getGroupById(userId: string, groupId: string): Promise<Gro
 
   const { data: memberRows, error: memberError } = await supabaseAdmin
     .from('group_members')
-    .select('id, user_id, display_name, join_method, payment_status, amount_owed, created_at')
+    .select(
+      'id, user_id, guest_pii_token, display_name, join_method, payment_status, amount_owed, self_reported_method, created_at',
+    )
     .eq('group_id', groupId)
     .order('created_at', { ascending: true });
 
@@ -417,10 +453,12 @@ export async function getGroupById(userId: string, groupId: string): Promise<Gro
   const membersRaw = (memberRows ?? []) as Array<{
     id: string;
     user_id: string | null;
+    guest_pii_token: string | null;
     display_name: string;
     join_method: JoinMethod;
     payment_status: GroupRosterMember['payment_status'];
     amount_owed: number | null;
+    self_reported_method: string | null;
   }>;
 
   const liveNames = await resolveMemberDisplayNames(membersRaw);
@@ -432,9 +470,19 @@ export async function getGroupById(userId: string, groupId: string): Promise<Gro
     payment_status: row.payment_status,
     amount_owed: row.amount_owed,
     is_organiser: row.user_id === group.payer_id,
+    user_id: row.user_id,
+    self_reported_method: row.self_reported_method,
   }));
 
-  const events = await fetchInGroupEventSummaries(groupId);
+  const events = await fetchInGroupEventSummaries(
+    groupId,
+    membersRaw.map((row) => ({
+      id: row.id,
+      user_id: row.user_id,
+      guest_pii_token: row.guest_pii_token,
+      display_name: row.display_name,
+    })),
+  );
   const isOwner = group.payer_id === userId;
   const activeToken = isOwner ? await fetchActiveGroupJoinToken(groupId) : null;
 
@@ -545,4 +593,153 @@ export async function deleteGroup(userId: string, groupId: string): Promise<void
       throw new AppError('DB_WRITE_FAILED', guestPiiError.message, 500);
     }
   }
+}
+
+export async function getGroupMemberDetail(
+  userId: string,
+  groupId: string,
+  memberId: string,
+): Promise<GroupMemberDetailResponse> {
+  const group = await fetchGroupRow(groupId);
+  await assertGroupAccess(group, userId);
+
+  const { data: memberRow, error: memberError } = await supabaseAdmin
+    .from('group_members')
+    .select(
+      'id, user_id, guest_pii_token, display_name, join_method, payment_status, amount_owed, breakdown_token',
+    )
+    .eq('id', memberId)
+    .eq('group_id', groupId)
+    .maybeSingle();
+
+  if (memberError) {
+    throw new AppError('GROUP_FETCH_FAILED', 'Could not load group member', 500);
+  }
+  if (!memberRow) {
+    throw new NotFoundError('Group member not found');
+  }
+
+  const member = {
+    id: memberRow.id as string,
+    user_id: (memberRow.user_id as string | null) ?? null,
+    guest_pii_token: (memberRow.guest_pii_token as string | null) ?? null,
+    display_name: memberRow.display_name as string,
+    join_method: memberRow.join_method as JoinMethod,
+    payment_status: memberRow.payment_status as GroupRosterMember['payment_status'],
+    amount_owed: (memberRow.amount_owed as number | null) ?? null,
+    breakdown_token: (memberRow.breakdown_token as string | null) ?? null,
+  };
+
+  const { data: eventRows, error: eventError } = await supabaseAdmin
+    .from('events')
+    .select('id, title, category, total_amount, currency, created_at')
+    .eq('group_id', groupId)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: true });
+
+  if (eventError) {
+    throw new AppError('DB_READ_FAILED', eventError.message, 500);
+  }
+
+  const events = (eventRows ?? []) as Array<{
+    id: string;
+    title: string;
+    category: GroupCategory | null;
+    total_amount: number | null;
+    currency: string;
+    created_at: string;
+  }>;
+
+  const { data: rosterRows, error: rosterError } = await supabaseAdmin
+    .from('group_members')
+    .select('id, user_id, guest_pii_token, display_name')
+    .eq('group_id', groupId);
+
+  if (rosterError) {
+    throw new AppError('GROUP_FETCH_FAILED', 'Could not load group members', 500);
+  }
+
+  const roster = (rosterRows ?? []) as Array<{
+    id: string;
+    user_id: string | null;
+    guest_pii_token: string | null;
+    display_name: string;
+  }>;
+
+  let participantRows: Array<{
+    event_id: string;
+    user_id: string | null;
+    guest_pii_token: string | null;
+    display_name: string | null;
+    amount_owed: number | null;
+  }> = [];
+
+  if (events.length > 0) {
+    const { data: rows, error: participantError } = await supabaseAdmin
+      .from('participants')
+      .select('event_id, user_id, guest_pii_token, display_name, amount_owed')
+      .in(
+        'event_id',
+        events.map((event) => event.id),
+      );
+
+    if (participantError) {
+      throw new AppError('DB_READ_FAILED', participantError.message, 500);
+    }
+    participantRows = (rows ?? []) as typeof participantRows;
+  }
+
+  const participantsByEvent = new Map<string, typeof participantRows>();
+  const amountsByEvent = new Map<string, Array<number | null>>();
+  for (const event of events) {
+    participantsByEvent.set(event.id, []);
+    amountsByEvent.set(event.id, []);
+  }
+  for (const row of participantRows) {
+    const people = participantsByEvent.get(row.event_id) ?? [];
+    people.push(row);
+    participantsByEvent.set(row.event_id, people);
+    const amounts = amountsByEvent.get(row.event_id) ?? [];
+    amounts.push(row.amount_owed);
+    amountsByEvent.set(row.event_id, amounts);
+  }
+
+  const expenses = events
+    .filter((event) => memberIsOnEvent(member, participantsByEvent.get(event.id) ?? [], roster))
+    .map((event) => {
+      const people = participantsByEvent.get(event.id) ?? [];
+      const matched = people.find((participant) =>
+        memberIsOnEvent(member, [participant], roster),
+      );
+      return {
+        event_id: event.id,
+        title: event.title,
+        category: event.category,
+        amount_owed: matched?.amount_owed ?? null,
+        currency: event.currency,
+        split_complete: eventSplitIsComplete(
+          event.total_amount,
+          amountsByEvent.get(event.id) ?? [],
+          event.currency,
+        ),
+      };
+    });
+
+  const liveNames = await resolveMemberDisplayNames([member]);
+  const canSeeBreakdown = group.payer_id === userId || member.user_id === userId;
+
+  return {
+    member_id: member.id,
+    display_name: (member.user_id ? liveNames.get(member.user_id) : undefined) ?? member.display_name,
+    is_organiser: member.user_id === group.payer_id,
+    payment_status: member.payment_status,
+    amount_owed: member.amount_owed,
+    currency: group.currency,
+    join_method: member.join_method,
+    breakdown_url:
+      canSeeBreakdown && member.breakdown_token
+        ? buildGroupBreakdownUrl(member.breakdown_token)
+        : null,
+    expenses,
+  };
 }

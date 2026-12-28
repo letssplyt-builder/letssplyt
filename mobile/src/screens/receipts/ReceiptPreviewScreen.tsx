@@ -13,9 +13,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { isApiRequestError } from '../../services/api';
 import * as receiptsService from '../../services/receipts.service';
-import type { EventsStackParamList } from '../../navigation/types';
+import type { ReceiptSplitFlowParamList } from '../../navigation/types';
 
-type Props = NativeStackScreenProps<EventsStackParamList, 'ReceiptPreview'>;
+type Props = NativeStackScreenProps<ReceiptSplitFlowParamList, 'ReceiptPreview'>;
 
 type UploadState = 'idle' | 'processing' | 'error';
 type ProcessPhase = 'preparing' | 'uploading' | 'reading' | 'finishing';

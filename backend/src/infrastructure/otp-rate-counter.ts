@@ -21,6 +21,14 @@ function useRedisCounters(): boolean {
   if (process.env.APP_ENV === 'test' || process.env.APP_ENV === 'development') {
     return false;
   }
+  if (process.env.APP_ENV === 'staging' || process.env.APP_ENV === 'production') {
+    if (!getRedisClient()) {
+      throw new Error(
+        'OTP rate limits require Redis in production/staging (in-memory fallback is disabled)',
+      );
+    }
+    return true;
+  }
   return getRedisClient() !== null;
 }
 

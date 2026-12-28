@@ -85,7 +85,7 @@ export async function fetchEventRow(eventId: string): Promise<EventRowWithReceip
   const { data, error } = await supabaseAdmin
     .from('events')
     .select(
-      'id, payer_id, title, event_date, total_amount, currency, status, split_mode, ai_stage, locale, locked_at, messages_sent_at, fully_settled_at, created_at, updated_at, deleted_at, tax_amount, tip_amount, fees_amount, discount_amount, receipt_scan_attempted',
+      'id, payer_id, title, event_date, total_amount, currency, status, split_mode, ai_stage, locale, locked_at, messages_sent_at, fully_settled_at, created_at, updated_at, deleted_at, tax_amount, tip_amount, fees_amount, discount_amount, receipt_scan_attempted, group_id, category',
     )
     .eq('id', eventId)
     .is('deleted_at', null)
@@ -101,6 +101,37 @@ export async function fetchEventRow(eventId: string): Promise<EventRowWithReceip
 export async function assertEventOwner(event: EventRow, userId: string): Promise<void> {
   if (event.payer_id !== userId) {
     throw Errors.forbidden('You do not have permission to modify this event');
+  }
+}
+
+export function eventBelongsToGroup(event: { group_id?: string | null }): boolean {
+  return typeof event.group_id === 'string' && event.group_id.length > 0;
+}
+
+export function assertStandaloneEvent(event: { group_id?: string | null }): void {
+  if (eventBelongsToGroup(event)) {
+    throw new AppError(
+      'EVENT_BELONGS_TO_GROUP',
+      'This expense belongs to a trip. Manage it from Groups.',
+      400,
+    );
+  }
+}
+
+/** Receipt scan/parse and split confirm: standalone events must be locked; in-group events skip lock. */
+export function assertEventAllowsReceiptOrSplit(event: {
+  status: string;
+  group_id?: string | null;
+}): void {
+  if (eventBelongsToGroup(event)) {
+    return;
+  }
+  if (event.status !== 'locked') {
+    throw new AppError(
+      'EVENT_NOT_LOCKED',
+      'Event must be locked before this action',
+      400,
+    );
   }
 }
 
@@ -235,6 +266,8 @@ function mapEventRecord(row: EventRow): EventRecord {
     event_date: row.event_date,
     total_amount: row.total_amount,
     currency: row.currency,
+    group_id: row.group_id ?? null,
+    category: row.category ?? null,
     status: row.status,
     split_mode: row.split_mode,
     ai_stage: row.ai_stage,
@@ -352,7 +385,8 @@ async function fetchParticipantEventIds(userId: string): Promise<string[]> {
     .from('events')
     .select('id, payer_id')
     .in('id', eventIds)
-    .is('deleted_at', null);
+    .is('deleted_at', null)
+    .is('group_id', null);
 
   if (eventError) {
     throw new AppError('EVENTS_LIST_FAILED', 'Could not list events', 500);
@@ -391,6 +425,14 @@ function mergeEventListRows(
   return [...byId.values()].sort(compareEventListRows).slice(0, fetchLimit);
 }
 
+function queryStandaloneEventList() {
+  return supabaseAdmin
+    .from('events')
+    .select('id, title, status, total_amount, created_at, payer_id')
+    .is('deleted_at', null)
+    .is('group_id', null);
+}
+
 /** Creator + participant event lists without PostgREST `.or()` string interpolation. */
 async function fetchAllRoleEventRows(
   userId: string,
@@ -398,10 +440,7 @@ async function fetchAllRoleEventRows(
   options: { cursor?: string; fetchLimit: number },
 ): Promise<EventListQueryRow[]> {
   const buildQuery = () => {
-    let query = supabaseAdmin
-      .from('events')
-      .select('id, title, status, total_amount, created_at, payer_id')
-      .is('deleted_at', null)
+    let query = queryStandaloneEventList()
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
       .limit(options.fetchLimit);
@@ -463,10 +502,7 @@ export async function listEvents(
   let rows: EventListQueryRow[];
 
   if (role === 'creator') {
-    let query = supabaseAdmin
-      .from('events')
-      .select('id, title, status, total_amount, created_at, payer_id')
-      .is('deleted_at', null)
+    let query = queryStandaloneEventList()
       .eq('payer_id', userId)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
@@ -487,10 +523,7 @@ export async function listEvents(
       return { events: [], next_cursor: null, has_more: false };
     }
 
-    let query = supabaseAdmin
-      .from('events')
-      .select('id, title, status, total_amount, created_at, payer_id')
-      .is('deleted_at', null)
+    let query = queryStandaloneEventList()
       .in('id', participantEventIds)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
@@ -512,10 +545,7 @@ export async function listEvents(
       fetchLimit,
     });
   } else {
-    let query = supabaseAdmin
-      .from('events')
-      .select('id, title, status, total_amount, created_at, payer_id')
-      .is('deleted_at', null)
+    let query = queryStandaloneEventList()
       .eq('payer_id', userId)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
@@ -716,6 +746,7 @@ export async function getEventById(userId: string, eventId: string): Promise<Eve
 export async function lockEvent(userId: string, eventId: string): Promise<LockEventResponse> {
   const eventRow = await fetchEventRow(eventId);
   await assertEventOwner(eventRow, userId);
+  assertStandaloneEvent(eventRow);
 
   if (eventRow.status !== 'open') {
     throw Errors.conflict('Event is not open', 'ALREADY_LOCKED');
@@ -765,6 +796,7 @@ export async function lockEvent(userId: string, eventId: string): Promise<LockEv
 export async function reopenEvent(userId: string, eventId: string): Promise<ReopenEventResponse> {
   const eventRow = await fetchEventRow(eventId);
   await assertEventOwner(eventRow, userId);
+  assertStandaloneEvent(eventRow);
 
   if (eventRow.status !== 'locked') {
     throw Errors.conflict('Event is not locked', 'NOT_LOCKED');

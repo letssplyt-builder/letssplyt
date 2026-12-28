@@ -20,7 +20,8 @@ import { AuthGradientLayout } from '../../components/auth/AuthGradientLayout';
 import { ScreenTopBar } from '../../components/navigation/ScreenTopBar';
 import { useAppInsets } from '../../hooks/useAppInsets';
 import { useThemedStyles } from '../../hooks/useThemedStyles';
-import { openEventDetail } from '../../navigation/eventNavigation';
+import { openEventDetail, openGroupDetail } from '../../navigation/eventNavigation';
+import type { CounterpartyEventRow } from '@letssplyt/shared/counterparty.types';
 import type { HomeStackParamList, MainTabParamList } from '../../navigation/types';
 import { isApiRequestError } from '../../services/api';
 import * as settlementService from '../../services/settlement.service';
@@ -192,6 +193,7 @@ export function MemberDetailScreen({ navigation, route }: Props) {
     if (!memberDetail) return [];
     return memberDetail.outstanding.filter(
       (row) =>
+        row.kind !== 'group' &&
         row.direction === 'i_owe' &&
         (row.payment_status === 'pending' || row.payment_status === 'disputed'),
     );
@@ -201,6 +203,7 @@ export function MemberDetailScreen({ navigation, route }: Props) {
     if (!memberDetail) return [];
     return memberDetail.outstanding.filter(
       (row) =>
+        row.kind !== 'group' &&
         row.direction === 'owed_to_me' &&
         row.payment_status === 'pending',
     );
@@ -255,8 +258,18 @@ export function MemberDetailScreen({ navigation, route }: Props) {
     [owedToMePending],
   );
 
-  const openEvent = (eventId: string) => {
-    openEventDetail(navigation, eventId);
+  const openLedgerRow = (row: CounterpartyEventRow) => {
+    if (row.kind === 'group' && row.group_id) {
+      openGroupDetail(
+        navigation,
+        row.group_id,
+        row.direction === 'owed_to_me' ? 'creator' : 'member',
+      );
+      return;
+    }
+    if (row.event_id) {
+      openEventDetail(navigation, row.event_id);
+    }
   };
 
   const handleNudge = async () => {
@@ -422,14 +435,24 @@ export function MemberDetailScreen({ navigation, route }: Props) {
             ) : (
               memberDetail.outstanding.map((row) => (
                 <Pressable
-                  key={`${row.event_id}-${row.participant_id}`}
+                  key={
+                    row.kind === 'group'
+                      ? `group-${row.group_id}`
+                      : `${row.event_id}-${row.participant_id}`
+                  }
                   accessibilityRole="button"
-                  onPress={() => openEvent(row.event_id)}
+                  accessibilityLabel={
+                    row.kind === 'group'
+                      ? `${row.event_title} trip`
+                      : row.event_title
+                  }
+                  onPress={() => openLedgerRow(row)}
                   style={styles.eventRow}
                 >
                   <View style={styles.eventBody}>
                     <Text style={styles.eventTitle}>{row.event_title}</Text>
                     <Text style={styles.eventMeta}>
+                      {row.kind === 'group' ? 'Trip · ' : ''}
                       {row.direction === 'owed_to_me' ? 'They owe you' : 'You owe'}
                     </Text>
                   </View>
@@ -459,14 +482,25 @@ export function MemberDetailScreen({ navigation, route }: Props) {
                 {historyExpanded
                   ? memberDetail.history.map((row) => (
                       <Pressable
-                        key={`history-${row.event_id}-${row.participant_id}`}
+                        key={
+                          row.kind === 'group'
+                            ? `history-group-${row.group_id}`
+                            : `history-${row.event_id}-${row.participant_id}`
+                        }
                         accessibilityRole="button"
-                        onPress={() => openEvent(row.event_id)}
+                        accessibilityLabel={
+                          row.kind === 'group'
+                            ? `${row.event_title} trip`
+                            : row.event_title
+                        }
+                        onPress={() => openLedgerRow(row)}
                         style={styles.eventRow}
                       >
                         <View style={styles.eventBody}>
                           <Text style={styles.eventTitle}>{row.event_title}</Text>
-                          <Text style={styles.eventMeta}>Settled</Text>
+                          <Text style={styles.eventMeta}>
+                            {row.kind === 'group' ? 'Trip · Settled' : 'Settled'}
+                          </Text>
                         </View>
                         <Text style={styles.eventAmount}>
                           {formatMoney(row.amount, memberDetail.currency)}

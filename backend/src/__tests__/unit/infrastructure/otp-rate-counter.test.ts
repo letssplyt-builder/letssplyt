@@ -4,6 +4,7 @@ import {
   recordFailedOtpVerify,
   resetOtpRateLimitState,
 } from '../../../infrastructure/otp-rate-counter';
+import { resetRedisClientForTests } from '../../../infrastructure/redis';
 
 describe('otp-rate-counter', () => {
   beforeEach(() => {
@@ -65,5 +66,14 @@ describe('otp-rate-counter', () => {
       await expect(checkOtpRequestRate(phoneHash)).resolves.toBeUndefined();
       await expect(recordFailedOtpVerify(phoneHash)).resolves.toBeUndefined();
     }
+  });
+
+  it('refuses in-memory OTP counters in production without Redis', async () => {
+    process.env.APP_ENV = 'production';
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    resetRedisClientForTests();
+
+    await expect(checkOtpRequestRate('hash-prod-no-redis')).rejects.toThrow(/require Redis/);
   });
 });

@@ -62,7 +62,11 @@ export function AppJoinedScreen({ navigation, route }: Props) {
                 {
                   name: 'GroupsTab',
                   state: {
-                    routes: [{ name: 'GroupDetail', params: { groupId, role: 'member' } }],
+                    index: 1,
+                    routes: [
+                      { name: 'Groups' },
+                      { name: 'GroupDetail', params: { groupId, role: 'member' } },
+                    ],
                   },
                 },
               ],

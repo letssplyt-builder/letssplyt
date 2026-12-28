@@ -65,6 +65,7 @@ describe('groupStore', () => {
       loadError: null,
       createError: null,
       createModalOpen: false,
+      activeExpenseGroupId: null,
     });
     jest.clearAllMocks();
   });

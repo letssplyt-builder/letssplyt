@@ -123,8 +123,15 @@ export function RootNavigator() {
 
   if (isBootstrapping) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator size="large" />
+      <View
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#04262B',
+        }}
+      >
+        <ActivityIndicator size="large" color="#5EEAD4" />
       </View>
     );
   }

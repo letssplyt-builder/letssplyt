@@ -1,6 +1,6 @@
 # LetsSplyt — Groups (Trips)
 
-**Status:** Accepted — E14-S01–S04 landed (schema, APIs, join, Groups tab); E14-S05 in-group events next  
+**Status:** Accepted — E14-S01–S04 landed (schema, APIs, join, Groups tab); E14-S05 in-group events in progress  
 **Date:** 2026-12-21  
 **Decided by:** Pawan  
 **Authoritative for:** Groups product rules, lifecycle, freeze/send, settlement grain, edge cases.  
@@ -67,7 +67,8 @@ These were discussed and **explicitly deferred**. Do not implement them in Epic 
 
 **Decision:** An in-group event does **not** automatically include everyone. Organiser picks who is on that expense. New group members start on **no events**.  
 **Rationale:** Someone who skipped a meal must not owe a share of it.  
-**Remove:** Cannot remove a person from the group until they are off **every** in-group event. UI must list those events and require per-event removal so each split recalculates.
+**Remove:** Cannot remove a person from the group until they are off **every** in-group event. UI must list those events and require per-event removal so each split recalculates.  
+**Add later / remove:** Organiser can add or remove existing group members on an in-group expense after create (`POST /groups/:id/events/:eventId/members` with the **desired** `member_ids` roster). Organiser cannot be removed. New participant `amount_owed` is null until the organiser re-runs the split. Removing someone from an expense that already has a total/shares nulls remaining `amount_owed` on that expense so the split is incomplete. Do not auto-call `splitCalculator`. Per-event remove does **not** delete `guest_pii`.
 
 ### D4 — No event-level lock; Send is the membership + expense freeze gate (until money moves)
 
@@ -184,12 +185,12 @@ Groups tab: groups the user **created or joined**.
 
 - List: open / sent / settled (mirror Events Active | Settled if it fits; do not invent extra IA).
 - Create group: title (required). Currency USD implied.
-- Group detail (organiser): QR + copy link while join open; live roster; list of in-group events with **incomplete** badge; **Add expense**; **Send** (disabled + explanation listing incomplete events); overflow Delete (pre-send only); Unlock after send if not frozen.
-- Group detail (member): same data, **read-only**, no QR/send/delete. Detailed items and shares.
+- Group detail (organiser): **Members | Expenses** tabs (no counts on the tabs). Members: QR + copy link while join open; **People · N**; **+ Add manually** (Contacts | By name, same sheet as events); live roster. Expenses: **Expenses · N**; category dropdown of types used on this trip; list of in-group events with **incomplete** badge; **Add expense**. **Send** (disabled + explanation listing incomplete events); overflow Delete (pre-send only); Unlock after send if not frozen.
+- Group detail (member): same **Members | Expenses** tabs and data, **read-only**, no QR/send/delete. Detailed items and shares.
 
 ### 7.3 In-group expense
 
-From group: pick optional category, title, **who from the group** (multi-select, organiser always included, cannot remove organiser). Then today’s scan / manual / split / review. **No Message Preview. No Send.** CTA is **Save to group** (or equivalent). Footer must not offer standalone send.
+From group: pick optional category from a **dropdown** (`GROUP_EVENT_CATEGORY_CHOICES`), title, **who from the group** (multi-select, organiser always included, cannot remove organiser). Then today’s scan / manual / split / review. **No Message Preview. No Send.** CTA is **Save to group** (or equivalent). Footer must not offer standalone send. Organiser may **delete an in-group expense** while the group is `open` (`DELETE /events/:id`); do not delete shared `guest_pii`; recompute `group_members.amount_owed`.
 
 ### 7.4 Remove member from group
 
@@ -276,16 +277,13 @@ Constraints:
 
 ## 9. Optional event categories (v1)
 
-Store the slug. Organiser may leave **unset**. UI label in parentheses.
+Store the slug. Organiser may leave **unset**.
 
-`food`, `drinks`, `coffee`, `groceries`, `snacks`,  
-`accommodation`, `hotel`, `airbnb`,  
-`flight`, `train`, `bus`, `ferry`,  
-`car_rental`, `taxi`, `rideshare`, `fuel`, `parking`, `tolls`,  
-`activities`, `tickets`, `nightlife`, `shopping`, `gifts`,  
-`insurance`, `fees`, `tips`, `other`
+**Picker (UI)** — major types only (`GROUP_EVENT_CATEGORY_CHOICES`):
 
-Adding a slug later is allowed; removing one is not (keep CHECK updated additively).
+`food`, `drinks`, `accommodation`, `transport`, `activities`, `shopping`, `other`
+
+Adding a slug later is allowed; removing one is not (keep CHECK updated additively). Granular slugs already in CHECK stay valid on stored rows and fold into a picker type in the UI (`hotel`/`airbnb` → `accommodation`, `coffee` → `drinks`, `taxi`/`flight`/… → `transport`, and so on). `transport` was added for the picker.
 
 ---
 
@@ -303,6 +301,9 @@ All under `/api/v1`, `authenticate` + group access middleware.
 | POST | `/groups/:id/members/manual` | Same body as event manual add |
 | DELETE | `/groups/:id/members/:memberId` | 409 `MEMBER_ON_EVENTS` + `{ events: [{ id, title }] }` if still on events |
 | POST | `/groups/:id/events` | `{ title, category?, member_ids[] }` organiser always in; create event with `group_id` |
+| POST | `/groups/:id/events/:eventId/members` | `{ member_ids[] }` desired roster on that expense; add/remove; `amount_owed` null for adds; split nulled if anyone is removed after a split |
+| GET | `/groups/:id/members/:memberId` | Owner or member; that person’s expenses + organiser/self `breakdown_url` |
+| GET | `/groups/:id/messages/preview` | Owner; same completeness as Send; recipients + assembled SMS; skipped $0 / no-phone / opt-out; does not send |
 | POST | `/groups/:id/send` | Completeness check; 400 `INCOMPLETE_GROUP_EVENTS` with titles; skip $0 and no-phone |
 | POST | `/groups/:id/unlock` | Owner; 409 if frozen (any paid state) |
 | POST | `/groups/:id/members/:memberId/send` | Required path for members with no `breakdown_token` after first send |

@@ -13,8 +13,10 @@ import {
   Text,
   View,
 } from 'react-native';
+import type { EventStatus } from '@letssplyt/shared/event.types';
 import type { GroupListItem, GroupListRole, GroupStatus } from '@letssplyt/shared/group.types';
 import { AuthGradientLayout } from '../../components/auth/AuthGradientLayout';
+import { CollapsibleRoleSection } from '../../components/events/CollapsibleRoleSection';
 import { CreateEventModal } from '../../components/events/CreateEventModal';
 import { EventFab } from '../../components/events/EventFab';
 import { NotificationBellButton } from '../../components/notifications/NotificationBellButton';
@@ -27,27 +29,52 @@ import { useTheme } from '../../theme/ThemeContext';
 import { ThemedSurface } from '../../theme/ThemedSurface';
 import type { GroupsStackParamList, MainTabParamList } from '../../navigation/types';
 import { useGroupStore } from '../../store/groupStore';
-import { formatEventDate } from '../../utils/events';
+import { eventStatusVisual, formatEventDate, statusChipLabel } from '../../utils/events';
 
 type Props = CompositeScreenProps<
   NativeStackScreenProps<GroupsStackParamList, 'Groups'>,
   BottomTabScreenProps<MainTabParamList>
 >;
 
-type GroupsTab = 'active' | 'settled';
+type GroupsTab = 'created' | 'participated' | 'settled';
 
-const GROUPS_TABS = ['active', 'settled'] as const;
+const GROUPS_TABS = ['created', 'participated', 'settled'] as const;
 
 const GROUPS_TAB_LABELS: Record<GroupsTab, string> = {
-  active: 'Active',
+  created: 'You created',
+  participated: 'You joined',
   settled: 'Settled',
 };
+
+const EMPTY_MESSAGES: Record<Exclude<GroupsTab, 'settled'>, string> = {
+  created: "You haven't created any trips yet. Tap + to start one.",
+  participated: "You haven't joined any trips yet.",
+};
+
+const SETTLED_EMPTY_MESSAGE = 'No settled trips yet.';
+
+const SETTLED_CREATED_SECTION = {
+  title: 'Trips you created',
+  subtitle: 'All settled — everyone has paid their share',
+  emptyMessage: "No settled trips you've created yet.",
+} as const;
+
+const SETTLED_JOINED_SECTION = {
+  title: 'Trips you joined',
+  subtitle: 'Settled — your share is paid',
+  emptyMessage: "No settled trips you've joined yet.",
+} as const;
+
+const ACTIVE_GROUP_STATUS_ORDER: Array<Extract<GroupStatus, 'open' | 'sent'>> = [
+  'open',
+  'sent',
+];
 
 function isSettledStatus(status: GroupStatus): boolean {
   return status === 'settled' || status === 'archived';
 }
 
-function filterBySegment(groups: GroupListItem[], segment: GroupsTab): GroupListItem[] {
+function filterBySegment(groups: GroupListItem[], segment: 'active' | 'settled'): GroupListItem[] {
   return groups.filter((group) =>
     segment === 'settled' ? isSettledStatus(group.status) : !isSettledStatus(group.status),
   );
@@ -57,19 +84,116 @@ function filterByRole(groups: GroupListItem[], role: GroupListRole): GroupListIt
   return groups.filter((group) => group.role === role);
 }
 
-function statusLabel(status: GroupStatus): string {
-  switch (status) {
-    case 'open':
-      return 'Open';
-    case 'sent':
-      return 'Sent';
-    case 'settled':
-      return 'Settled';
-    case 'archived':
-      return 'Archived';
-    default:
-      return status;
+function eventRoleForGroup(role: GroupListRole) {
+  return role === 'creator' ? 'creator' : 'participant';
+}
+
+function groupStatusAsEventStatus(status: GroupStatus): EventStatus {
+  return status as EventStatus;
+}
+
+function tripStatusLabel(group: GroupListItem): string {
+  return statusChipLabel(groupStatusAsEventStatus(group.status), {
+    role: eventRoleForGroup(group.role),
+  });
+}
+
+function groupActiveTripsByStatus(groups: GroupListItem[]): Array<{
+  status: Extract<GroupStatus, 'open' | 'sent'>;
+  label: string;
+  accent: string;
+  groups: GroupListItem[];
+}> {
+  const buckets = new Map<Extract<GroupStatus, 'open' | 'sent'>, GroupListItem[]>();
+  for (const group of groups) {
+    if (group.status !== 'open' && group.status !== 'sent') continue;
+    const bucket = buckets.get(group.status) ?? [];
+    bucket.push(group);
+    buckets.set(group.status, bucket);
   }
+
+  return ACTIVE_GROUP_STATUS_ORDER.filter((status) => buckets.has(status)).map((status) => {
+    const bucket = buckets.get(status)!;
+    const sample = bucket[0]!;
+    return {
+      status,
+      label: tripStatusLabel(sample),
+      accent: eventStatusVisual(groupStatusAsEventStatus(status), {
+        role: eventRoleForGroup(sample.role),
+      }).cardAccent,
+      groups: bucket,
+    };
+  });
+}
+
+function renderActiveTripsByStatus(
+  groups: GroupListItem[],
+  emptyMessage: string,
+  onPress: (group: GroupListItem) => void,
+) {
+  if (groups.length === 0) {
+    return <Text style={styles.emptyTab}>{emptyMessage}</Text>;
+  }
+
+  return groupActiveTripsByStatus(groups).map((bucket) => (
+    <CollapsibleRoleSection
+      key={bucket.status}
+      title={bucket.label}
+      titleAccentColor={bucket.accent}
+      count={bucket.groups.length}
+      itemNoun="trip"
+      emptyMessage=""
+    >
+      {bucket.groups.map((group) => (
+        <GroupCard key={group.id} group={group} onPress={() => onPress(group)} />
+      ))}
+    </CollapsibleRoleSection>
+  ));
+}
+
+type PropsGroupCard = {
+  group: GroupListItem;
+  onPress: () => void;
+};
+
+function GroupCard({ group, onPress }: PropsGroupCard) {
+  const { theme } = useTheme();
+  const statusLabel = tripStatusLabel(group);
+  const accent = eventStatusVisual(groupStatusAsEventStatus(group.status), {
+    role: eventRoleForGroup(group.role),
+  }).cardAccent;
+  const dateLabel = formatEventDate(group.created_at);
+  const isSettled = isSettledStatus(group.status);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${group.title}, ${dateLabel}, ${statusLabel}`}
+      onPress={onPress}
+    >
+      <ThemedSurface
+        style={[styles.card, { borderLeftColor: accent, borderLeftWidth: 3 }]}
+      >
+        <View style={styles.cardRow}>
+          <View style={styles.cardInfo}>
+            <Text style={[styles.cardTitle, { color: theme.ink }]} numberOfLines={1}>
+              {group.title}
+            </Text>
+            <Text style={[styles.cardMeta, { color: theme.ink2 }]}>{dateLabel}</Text>
+          </View>
+          {isSettled ? (
+            <View style={[styles.settledChip, { backgroundColor: theme.accentSoft }]}>
+              <Text style={[styles.settledChipText, { color: theme.accent }]}>✓ Settled</Text>
+            </View>
+          ) : (
+            <Text style={[styles.statusHint, { color: theme.ink3 }]}>
+              {statusLabel.toLowerCase()}
+            </Text>
+          )}
+        </View>
+      </ThemedSurface>
+    </Pressable>
+  );
 }
 
 export function GroupsListScreen({ navigation }: Props) {
@@ -89,7 +213,7 @@ export function GroupsListScreen({ navigation }: Props) {
     closeCreateModal,
   } = useGroupStore();
 
-  const [tab, setTab] = useState<GroupsTab>('active');
+  const [tab, setTab] = useState<GroupsTab>('created');
   const [titleDraft, setTitleDraft] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const hasLoadedListRef = useRef(false);
@@ -110,6 +234,7 @@ export function GroupsListScreen({ navigation }: Props) {
     () => filterByRole(filterBySegment(groups, 'settled'), 'member'),
     [groups],
   );
+  const settledTabIsEmpty = settledCreated.length === 0 && settledJoined.length === 0;
 
   const refreshList = useCallback(async () => {
     try {
@@ -185,37 +310,52 @@ export function GroupsListScreen({ navigation }: Props) {
 
         {showLoader ? (
           <ActivityIndicator color={theme.ink} style={styles.loader} />
-        ) : tab === 'active' ? (
-          <>
-            <GroupSection
-              title="Trips you created"
-              emptyMessage="You haven't created any trips yet. Tap + to start one."
-              groups={activeCreated}
-              onPress={handleGroupPress}
-            />
-            <GroupSection
-              title="Trips you joined"
-              emptyMessage="You haven't joined any trips yet."
-              groups={activeJoined}
-              onPress={handleGroupPress}
-            />
-          </>
-        ) : (
-          <>
-            <GroupSection
-              title="Trips you created"
-              emptyMessage="No settled trips you've created yet."
-              groups={settledCreated}
-              onPress={handleGroupPress}
-            />
-            <GroupSection
-              title="Trips you joined"
-              emptyMessage="No settled trips you've joined yet."
-              groups={settledJoined}
-              onPress={handleGroupPress}
-            />
-          </>
-        )}
+        ) : tab === 'settled' ? (
+          settledTabIsEmpty ? (
+            <Text style={styles.emptyTab}>{SETTLED_EMPTY_MESSAGE}</Text>
+          ) : (
+            <>
+              <CollapsibleRoleSection
+                title={SETTLED_CREATED_SECTION.title}
+                subtitle={SETTLED_CREATED_SECTION.subtitle}
+                count={settledCreated.length}
+                itemNoun="trip"
+                emptyMessage={SETTLED_CREATED_SECTION.emptyMessage}
+              >
+                {settledCreated.map((group) => (
+                  <GroupCard
+                    key={group.id}
+                    group={group}
+                    onPress={() => handleGroupPress(group)}
+                  />
+                ))}
+              </CollapsibleRoleSection>
+              <CollapsibleRoleSection
+                title={SETTLED_JOINED_SECTION.title}
+                subtitle={SETTLED_JOINED_SECTION.subtitle}
+                count={settledJoined.length}
+                itemNoun="trip"
+                emptyMessage={SETTLED_JOINED_SECTION.emptyMessage}
+              >
+                {settledJoined.map((group) => (
+                  <GroupCard
+                    key={group.id}
+                    group={group}
+                    onPress={() => handleGroupPress(group)}
+                  />
+                ))}
+              </CollapsibleRoleSection>
+            </>
+          )
+        ) : tab === 'created' ? (
+          renderActiveTripsByStatus(activeCreated, EMPTY_MESSAGES.created, handleGroupPress)
+        ) : tab === 'participated' ? (
+          renderActiveTripsByStatus(
+            activeJoined,
+            EMPTY_MESSAGES.participated,
+            handleGroupPress,
+          )
+        ) : null}
       </ScrollView>
 
       <EventFab
@@ -245,52 +385,6 @@ export function GroupsListScreen({ navigation }: Props) {
   );
 }
 
-function GroupSection({
-  title,
-  emptyMessage,
-  groups,
-  onPress,
-}: {
-  title: string;
-  emptyMessage: string;
-  groups: GroupListItem[];
-  onPress: (group: GroupListItem) => void;
-}) {
-  const { theme } = useTheme();
-  const themed = useThemedStyles();
-
-  return (
-    <View style={styles.section}>
-      <Text style={themed.sectionTitle}>
-        {title} · {groups.length}
-      </Text>
-      {groups.length === 0 ? (
-        <Text style={[styles.empty, { color: theme.ink2 }]}>{emptyMessage}</Text>
-      ) : (
-        groups.map((group) => (
-          <Pressable
-            key={group.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${group.title}, ${statusLabel(group.status)}`}
-            onPress={() => onPress(group)}
-          >
-            <ThemedSurface
-              style={[styles.card, { borderLeftColor: theme.accent, borderLeftWidth: 3 }]}
-            >
-              <Text style={[styles.cardTitle, { color: theme.ink }]} numberOfLines={1}>
-                {group.title}
-              </Text>
-              <Text style={[styles.cardMeta, { color: theme.ink2 }]}>
-                {formatEventDate(group.created_at)} · {statusLabel(group.status)}
-              </Text>
-            </ThemedSurface>
-          </Pressable>
-        ))
-      )}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   layout: {
     paddingHorizontal: 0,
@@ -306,18 +400,24 @@ const styles = StyleSheet.create({
   loader: {
     marginTop: 24,
   },
-  section: {
-    marginBottom: 20,
-  },
-  empty: {
+  emptyTab: {
     fontSize: 13,
+    color: 'rgba(255,255,255,0.72)',
     lineHeight: 18,
-    marginBottom: 4,
   },
   card: {
     paddingVertical: 14,
     paddingHorizontal: 14,
     marginBottom: 8,
+  },
+  cardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  cardInfo: {
+    flex: 1,
+    minWidth: 0,
   },
   cardTitle: {
     fontSize: 16,
@@ -326,5 +426,19 @@ const styles = StyleSheet.create({
   },
   cardMeta: {
     fontSize: 13,
+  },
+  statusHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'lowercase',
+  },
+  settledChip: {
+    borderRadius: 100,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  settledChipText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

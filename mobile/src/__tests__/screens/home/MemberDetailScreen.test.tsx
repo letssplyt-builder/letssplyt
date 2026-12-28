@@ -17,7 +17,7 @@ function createHomeNavigationMock() {
     }),
     getParent: () => ({
       getState: () => ({
-        routeNames: ['HomeTab', 'EventsTab'],
+        routeNames: ['HomeTab', 'EventsTab', 'GroupsTab'],
         index: 0,
         routes: [],
         key: 'main-tabs',
@@ -40,6 +40,7 @@ describe('MemberDetailScreen', () => {
         net_amount: 25,
         outstanding: [
           {
+            kind: 'event',
             event_id: 'event-1',
             event_title: 'Friday Dinner',
             participant_id: 'part-1',
@@ -71,6 +72,53 @@ describe('MemberDetailScreen', () => {
     expect(mockTabNavigate).toHaveBeenCalledWith('EventsTab', {
       screen: 'EventDetail',
       params: { eventId: 'event-1' },
+    });
+  });
+
+  it('opens a group row on the Groups stack', async () => {
+    useSettlementStore.setState({
+      memberDetail: {
+        counterparty: {
+          user_id: 'member-1',
+          display_name: 'Jordan',
+          avatar_colour: '#4F46E5',
+        },
+        net_amount: 80,
+        outstanding: [
+          {
+            kind: 'group',
+            event_id: null,
+            group_id: 'group-1',
+            event_title: 'Tahoe',
+            event_date: '2026-12-21T00:00:00.000Z',
+            participant_id: 'gm-1',
+            amount: 80,
+            direction: 'owed_to_me',
+            payment_status: 'pending',
+            can_nudge: false,
+          },
+        ],
+        history: [],
+      },
+      isLoadingDetail: false,
+      loadMemberDetail: jest.fn(async () => {}),
+      clearDetail: jest.fn(),
+    } as never);
+
+    render(
+      <MemberDetailScreen
+        navigation={createHomeNavigationMock() as never}
+        route={{ key: 'MemberDetail-1', name: 'MemberDetail', params: { userId: 'member-1' } }}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText('Tahoe')).toBeTruthy());
+    fireEvent.press(screen.getByLabelText('Tahoe trip'));
+
+    expect(mockTabNavigate).toHaveBeenCalledWith('GroupsTab', {
+      screen: 'GroupDetail',
+      params: { groupId: 'group-1', role: 'creator' },
+      initial: false,
     });
   });
 

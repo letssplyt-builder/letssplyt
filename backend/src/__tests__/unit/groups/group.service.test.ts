@@ -6,6 +6,7 @@ import {
   createGroup,
   deleteGroup,
   generateGroupJoinTokenValue,
+  getGroupMemberDetail,
 } from '../../../modules/groups/group.service';
 import { removeGroupMember } from '../../../modules/groups/group-member.service';
 
@@ -168,5 +169,94 @@ describe('removeGroupMember', () => {
     mockSupabase.__pushMockResultForTable('group_members', { data: null, error: null });
 
     await expect(removeGroupMember(USER_ID, GROUP_ID, MEMBER_ID)).resolves.toBeUndefined();
+  });
+});
+
+describe('getGroupMemberDetail', () => {
+  beforeEach(() => {
+    mockSupabase.__resetMock();
+    process.env.APP_DOMAIN = 'letssplyt.app';
+  });
+
+  it('lists the member expenses and organiser split link', async () => {
+    mockSupabase.__pushMockResultForTable('groups', { data: OPEN_GROUP, error: null });
+    mockSupabase.__pushMockResultForTable('group_members', {
+      data: {
+        id: MEMBER_ID,
+        user_id: OTHER_USER_ID,
+        guest_pii_token: null,
+        display_name: 'Sam',
+        join_method: 'qr_app',
+        payment_status: 'pending',
+        amount_owed: 80,
+        breakdown_token: 'tokengroup12',
+      },
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('events', {
+      data: [
+        {
+          id: EVENT_ID,
+          title: 'Hotel',
+          category: 'accommodation',
+          total_amount: 100,
+          currency: 'USD',
+          created_at: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', {
+      data: [
+        {
+          id: 'org',
+          user_id: USER_ID,
+          guest_pii_token: null,
+          display_name: 'Alex',
+        },
+        {
+          id: MEMBER_ID,
+          user_id: OTHER_USER_ID,
+          guest_pii_token: null,
+          display_name: 'Sam',
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('participants', {
+      data: [
+        {
+          event_id: EVENT_ID,
+          user_id: USER_ID,
+          guest_pii_token: null,
+          display_name: 'Alex',
+          amount_owed: 20,
+        },
+        {
+          event_id: EVENT_ID,
+          user_id: OTHER_USER_ID,
+          guest_pii_token: null,
+          display_name: 'Sam',
+          amount_owed: 80,
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('users', {
+      data: [{ id: OTHER_USER_ID, display_name: 'Sam' }],
+      error: null,
+    });
+
+    const result = await getGroupMemberDetail(USER_ID, GROUP_ID, MEMBER_ID);
+
+    expect(result.display_name).toBe('Sam');
+    expect(result.breakdown_url).toContain('/s/g/tokengroup12');
+    expect(result.expenses).toEqual([
+      expect.objectContaining({
+        event_id: EVENT_ID,
+        title: 'Hotel',
+        amount_owed: 80,
+      }),
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { EventDetailResponse } from '@letssplyt/shared/event.types';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -8,10 +9,11 @@ import { PaymentHandleRequiredSheet } from '../../components/profile/PaymentHand
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { splitActionBarFooterStyle } from '../../constants/layout';
 import { useAppInsets } from '../../hooks/useAppInsets';
-import type { EventsStackParamList } from '../../navigation/types';
+import type { ReceiptSplitFlowParamList } from '../../navigation/types';
 import { confirmEventSplit } from '../../services/messages.service';
 import { isApiRequestError } from '../../services/api';
 import { useEventStore } from '../../store/eventStore';
+import { useGroupStore } from '../../store/groupStore';
 import { useProfileStore } from '../../store/profileStore';
 import { useSplitStore } from '../../store/splitStore';
 import { useTheme } from '../../theme/ThemeContext';
@@ -26,7 +28,10 @@ import {
   eventHasSmsRecipients,
 } from '../../utils/messageFlow';
 
-type Props = NativeStackScreenProps<EventsStackParamList, 'SplitReview'>;
+type Props = NativeStackScreenProps<ReceiptSplitFlowParamList, 'SplitReview'>;
+
+/** Stable fallback — returning `[]` from a Zustand selector re-renders forever. */
+const EMPTY_PARTICIPANTS: EventDetailResponse['participants'] = [];
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
@@ -264,18 +269,17 @@ function makeStyles(theme: Theme) {
 
 export function SplitReviewScreen({ navigation, route }: Props) {
   const { eventId } = route.params;
+  const activeExpenseGroupId = useGroupStore((s) => s.activeExpenseGroupId);
+  const isGroupExpense = Boolean(activeExpenseGroupId);
   const { rawBottom } = useAppInsets();
   const { theme } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
-  const eventTitle = useEventStore((s) =>
-    s.currentEvent?.event.id === eventId ? s.currentEvent.event.title : null,
+  const currentEvent = useEventStore((s) =>
+    s.currentEvent?.event.id === eventId ? s.currentEvent : null,
   );
-  const participants = useEventStore((s) =>
-    s.currentEvent?.event.id === eventId ? s.currentEvent.participants : [],
-  );
-  const messagesSentAt = useEventStore((s) =>
-    s.currentEvent?.event.id === eventId ? s.currentEvent.event.messages_sent_at : null,
-  );
+  const eventTitle = currentEvent?.event.title ?? null;
+  const participants = currentEvent?.participants ?? EMPTY_PARTICIPANTS;
+  const messagesSentAt = currentEvent?.event.messages_sent_at ?? null;
   const isPostSendRevision = Boolean(messagesSentAt);
   const splits = useSplitStore((s) => s.splits);
   const hasSmsRecipients = useMemo(() => {
@@ -311,11 +315,13 @@ export function SplitReviewScreen({ navigation, route }: Props) {
   const amountsValid = splits.length > 0 && splits.every((row) => row.amount_owed >= 0);
   const canSend = sumBalanced && amountsValid;
 
-  const primaryLabel = isPostSendRevision
-    ? 'Save and notify →'
-    : hasSmsRecipients
-      ? 'Preview messages →'
-      : 'Complete event →';
+  const primaryLabel = isGroupExpense
+    ? 'Save to group →'
+    : isPostSendRevision
+      ? 'Save and notify →'
+      : hasSmsRecipients
+        ? 'Preview messages →'
+        : 'Complete event →';
 
   return (
     <AuthGradientLayout
@@ -355,6 +361,17 @@ export function SplitReviewScreen({ navigation, route }: Props) {
                     })),
                   );
 
+                  if (activeExpenseGroupId) {
+                    const groupId = activeExpenseGroupId;
+                    useGroupStore.getState().clearActiveExpenseGroupId();
+                    await useGroupStore.getState().loadGroupDetail(groupId, 'creator').catch(() => undefined);
+                    const stackNav = navigation as unknown as {
+                      navigate: (name: string, params?: object) => void;
+                    };
+                    stackNav.navigate('GroupDetail', { groupId, role: 'creator' });
+                    return;
+                  }
+
                   await continueMessagingAfterSplitConfirm(navigation, eventId, {
                     isPostSendRevision,
                   });
@@ -373,11 +390,13 @@ export function SplitReviewScreen({ navigation, route }: Props) {
               })();
             }}
             accessibilityLabel={
-              isPostSendRevision
-                ? 'Save split and notify affected members'
-                : hasSmsRecipients
-                  ? 'Preview messages'
-                  : 'Complete event without sending SMS'
+              isGroupExpense
+                ? 'Save to group'
+                : isPostSendRevision
+                  ? 'Save split and notify affected members'
+                  : hasSmsRecipients
+                    ? 'Preview messages'
+                    : 'Complete event without sending SMS'
             }
             variant="inverse"
           />
@@ -489,7 +508,7 @@ export function SplitReviewScreen({ navigation, route }: Props) {
             Go back to adjust the split before continuing.
           </Text>
         ) : null}
-        {!hasSmsRecipients && canSend && !isPostSendRevision ? (
+        {!hasSmsRecipients && canSend && !isPostSendRevision && !isGroupExpense ? (
           <Text style={styles.hintMuted}>
             No phone numbers on file — you&apos;ll complete the event without sending SMS.
           </Text>

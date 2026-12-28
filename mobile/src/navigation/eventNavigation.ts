@@ -6,7 +6,7 @@ import {
 import type { MainTabParamList } from './types';
 import { logNavigationWarning } from '../utils/navigationLog';
 
-/** Find the bottom-tab navigator (Dashboard / Events). */
+/** Find the bottom-tab navigator (Dashboard / Events / Groups). */
 export function getTabNavigation(
   navigation: NavigationProp<ParamListBase>,
 ): NavigationProp<MainTabParamList> | undefined {
@@ -44,6 +44,48 @@ export function openEventDetail(
   }
 
   logNavigationWarning('openEventDetail: could not resolve Events stack navigator');
+}
+
+/** Open a trip on the Groups stack, keeping the Groups list under it for Back. */
+export function openGroupDetail(
+  navigation: NavigationProp<ParamListBase>,
+  groupId: string,
+  role?: 'creator' | 'member',
+): void {
+  const tabNavigation = getTabNavigation(navigation);
+  if (tabNavigation) {
+    tabNavigation.navigate('GroupsTab', {
+      screen: 'GroupDetail',
+      params: { groupId, role },
+      initial: false,
+    });
+    return;
+  }
+
+  const state = navigation.getState?.();
+  if (state?.routeNames?.includes('GroupDetail')) {
+    navigation.navigate('GroupDetail', { groupId, role });
+    return;
+  }
+
+  logNavigationWarning('openGroupDetail: could not resolve Groups stack navigator');
+}
+
+/** Group Details back control always lands on the Groups list, not the previous tab. */
+export function closeGroupDetailToList(navigation: NavigationProp<ParamListBase>): void {
+  const state = navigation.getState?.();
+  if (state?.routeNames?.includes('Groups')) {
+    navigation.navigate('Groups');
+    return;
+  }
+
+  const tabNavigation = getTabNavigation(navigation);
+  if (tabNavigation) {
+    tabNavigation.navigate('GroupsTab', { screen: 'Groups' });
+    return;
+  }
+
+  logNavigationWarning('closeGroupDetailToList: could not resolve Groups list');
 }
 
 /** After first-time QR from event create, land on event detail instead of the list/dashboard. */

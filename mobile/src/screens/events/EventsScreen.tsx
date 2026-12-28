@@ -33,6 +33,7 @@ import {
   filterEventsBySegment,
   groupEventsByStatus,
   eventStatusVisual,
+  isStandaloneEvent,
   sortEventsByDateDesc,
 } from '../../utils/events';
 
@@ -156,8 +157,8 @@ export function EventsScreen({ navigation }: Props) {
         fetchEvents(undefined, { role: 'creator' }),
         fetchEvents(undefined, { role: 'participant' }),
       ]);
-      setCreatedEvents(createdPage.events);
-      setJoinedEvents(joinedPage.events);
+      setCreatedEvents(createdPage.events.filter(isStandaloneEvent));
+      setJoinedEvents(joinedPage.events.filter(isStandaloneEvent));
       hasLoadedListRef.current = true;
     } catch {
       setListError(true);

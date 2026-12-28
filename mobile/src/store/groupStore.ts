@@ -19,12 +19,16 @@ interface GroupState {
   loadError: string | null;
   createError: string | null;
   createModalOpen: boolean;
+  /** Set while recording an in-group expense so Split Review returns here, not MessagePreview. */
+  activeExpenseGroupId: string | null;
   loadGroups: (refresh?: boolean) => Promise<void>;
   createGroup: (title: string) => Promise<CreateGroupResponse>;
   loadGroupDetail: (groupId: string, role?: GroupListRole) => Promise<void>;
   openCreateModal: () => void;
   closeCreateModal: () => void;
   resetCurrentGroup: () => void;
+  setActiveExpenseGroupId: (groupId: string) => void;
+  clearActiveExpenseGroupId: () => void;
 }
 
 export const useGroupStore = create<GroupState>((set, get) => ({
@@ -39,6 +43,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   loadError: null,
   createError: null,
   createModalOpen: false,
+  activeExpenseGroupId: null,
 
   loadGroups: async (refresh = false) => {
     set({ isLoadingGroups: true, loadError: null });
@@ -111,4 +116,6 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   openCreateModal: () => set({ createModalOpen: true, createError: null }),
   closeCreateModal: () => set({ createModalOpen: false, createError: null }),
   resetCurrentGroup: () => set({ currentGroup: null, viewerRole: null }),
+  setActiveExpenseGroupId: (groupId) => set({ activeExpenseGroupId: groupId }),
+  clearActiveExpenseGroupId: () => set({ activeExpenseGroupId: null }),
 }));

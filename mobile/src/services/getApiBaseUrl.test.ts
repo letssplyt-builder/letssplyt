@@ -37,4 +37,11 @@ describe('getApiBaseUrl', () => {
     };
     expect(getApiBaseUrl()).toBe('https://staging.letssplyt.com');
   });
+
+  it('throws in production when apiUrl is localhost', () => {
+    mockExpoConstants.expoConfig = {
+      extra: { apiUrl: 'http://localhost:3000', appEnv: 'production' },
+    };
+    expect(() => getApiBaseUrl()).toThrow(/public HTTPS origin/);
+  });
 });

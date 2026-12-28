@@ -7,6 +7,7 @@ import type {
 } from '@letssplyt/shared/receipt.types';
 import { runA1ReceiptParse } from '../ai/a1-receipt-parser';
 import {
+  assertEventAllowsReceiptOrSplit,
   assertEventOwner,
   fetchEventRow,
 } from '../events/event.service';
@@ -19,14 +20,7 @@ export async function createReceiptUploadUrl(
 ): Promise<ReceiptUploadUrlResponse> {
   const eventRow = await fetchEventRow(eventId);
   await assertEventOwner(eventRow, userId);
-
-  if (eventRow.status !== 'locked') {
-    throw new AppError(
-      'EVENT_NOT_LOCKED',
-      'Event must be locked before uploading a receipt',
-      400,
-    );
-  }
+  assertEventAllowsReceiptOrSplit(eventRow);
 
   const storagePath = `${eventId}/${randomUUID()}.jpg`;
 
@@ -63,14 +57,7 @@ export async function parseReceipt(
 ): Promise<ReceiptParseResponse> {
   const eventRow = await fetchEventRow(eventId);
   await assertEventOwner(eventRow, userId);
-
-  if (eventRow.status !== 'locked') {
-    throw new AppError(
-      'EVENT_NOT_LOCKED',
-      'Event must be locked before parsing a receipt',
-      400,
-    );
-  }
+  assertEventAllowsReceiptOrSplit(eventRow);
 
   const expectedPrefix = `${eventId}/`;
   if (!storagePath.startsWith(expectedPrefix)) {

@@ -157,16 +157,22 @@ async function loadPhoneHashMaps(
 async function loadPriorEventMeta(
   payerId: string,
   currency: string,
-  excludeEventId: string,
+  excludeEventId?: string | null,
 ): Promise<Map<string, PriorEventMeta>> {
-  const { data, error } = await supabaseAdmin
+  let query = supabaseAdmin
     .from('events')
     .select('id, title, created_at')
     .eq('payer_id', payerId)
     .eq('currency', currency)
     .is('deleted_at', null)
-    .neq('id', excludeEventId)
+    .is('group_id', null)
     .not('messages_sent_at', 'is', null);
+
+  if (excludeEventId) {
+    query = query.neq('id', excludeEventId);
+  }
+
+  const { data, error } = await query;
 
   if (error || !data?.length) {
     return new Map();
@@ -180,6 +186,44 @@ async function loadPriorEventMeta(
       continue;
     }
     meta.set(eventId, {
+      title,
+      createdAt: (row.created_at as string | null) ?? '',
+    });
+  }
+  return meta;
+}
+
+async function loadPriorGroupMeta(
+  payerId: string,
+  currency: string,
+  excludeGroupId?: string | null,
+): Promise<Map<string, PriorEventMeta>> {
+  let query = supabaseAdmin
+    .from('groups')
+    .select('id, title, created_at')
+    .eq('payer_id', payerId)
+    .eq('currency', currency)
+    .is('deleted_at', null)
+    .not('messages_sent_at', 'is', null);
+
+  if (excludeGroupId) {
+    query = query.neq('id', excludeGroupId);
+  }
+
+  const { data, error } = await query;
+
+  if (error || !data?.length) {
+    return new Map();
+  }
+
+  const meta = new Map<string, PriorEventMeta>();
+  for (const row of data) {
+    const groupId = row.id as string;
+    const title = row.title as string | null;
+    if (!groupId || groupId === excludeGroupId || !title) {
+      continue;
+    }
+    meta.set(groupId, {
       title,
       createdAt: (row.created_at as string | null) ?? '',
     });
@@ -211,14 +255,39 @@ export function filterPriorParticipantRows(
   return result;
 }
 
+export function filterPriorGroupMemberRows(
+  rows: Array<Record<string, unknown>>,
+  payerId: string,
+  groupMeta: Map<string, PriorEventMeta>,
+): PriorParticipantRow[] {
+  const result: PriorParticipantRow[] = [];
+  for (const row of rows) {
+    const groupId = row.group_id as string;
+    if (!groupMeta.has(groupId)) continue;
+    if ((row.user_id as string | null) === payerId) continue;
+    if ((row.join_method as string) === 'manual_name_only') continue;
+    const amount = row.amount_owed as number | null;
+    const status = row.payment_status as string;
+    if (!isOutstandingPaymentStatus(status) || amount === null || amount <= 0) continue;
+    result.push({
+      eventId: groupId,
+      userId: (row.user_id as string | null) ?? null,
+      guestPiiToken: (row.guest_pii_token as string | null) ?? null,
+      amount,
+    });
+  }
+  return result;
+}
+
 /**
- * Earlier unpaid shares this person still owes the organiser, on events that
- * already had payment messages sent. Same currency only. Not netted.
+ * Earlier unpaid shares this person still owes the organiser, on events and
+ * groups that already had payment messages sent. Same currency only. Not netted.
  */
 export async function loadPriorOutstandingByParticipantId(params: {
   payerId: string;
   currency: string;
-  excludeEventId: string;
+  excludeEventId?: string | null;
+  excludeGroupId?: string | null;
   participants: PriorOutstandingParticipant[];
 }): Promise<Map<string, PriorOutstandingItem[]>> {
   const result = new Map<string, PriorOutstandingItem[]>();
@@ -226,32 +295,47 @@ export async function loadPriorOutstandingByParticipantId(params: {
     return result;
   }
 
-  const eventMeta = await loadPriorEventMeta(
-    params.payerId,
-    params.currency,
-    params.excludeEventId,
-  );
+  const [eventMeta, groupMeta] = await Promise.all([
+    loadPriorEventMeta(params.payerId, params.currency, params.excludeEventId),
+    loadPriorGroupMeta(params.payerId, params.currency, params.excludeGroupId),
+  ]);
   const eventIds = [...eventMeta.keys()];
-  if (eventIds.length === 0) {
+  const groupIds = [...groupMeta.keys()];
+  if (eventIds.length === 0 && groupIds.length === 0) {
     return result;
   }
 
-  const { data, error } = await supabaseAdmin
-    .from('participants')
-    .select(
-      'event_id, amount_owed, payment_status, user_id, guest_pii_token, join_method',
-    )
-    .in('event_id', eventIds);
+  const [participantResult, groupMemberResult] = await Promise.all([
+    eventIds.length > 0
+      ? supabaseAdmin
+          .from('participants')
+          .select(
+            'event_id, amount_owed, payment_status, user_id, guest_pii_token, join_method',
+          )
+          .in('event_id', eventIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+    groupIds.length > 0
+      ? supabaseAdmin
+          .from('group_members')
+          .select(
+            'group_id, amount_owed, payment_status, user_id, guest_pii_token, join_method',
+          )
+          .in('group_id', groupIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+  ]);
 
-  if (error || !data?.length) {
-    return result;
-  }
-
-  const priorRows = filterPriorParticipantRows(
-    data as Array<Record<string, unknown>>,
-    params.payerId,
-    eventMeta,
-  );
+  const priorRows: PriorParticipantRow[] = [
+    ...filterPriorParticipantRows(
+      (participantResult.data ?? []) as Array<Record<string, unknown>>,
+      params.payerId,
+      eventMeta,
+    ),
+    ...filterPriorGroupMemberRows(
+      (groupMemberResult.data ?? []) as Array<Record<string, unknown>>,
+      params.payerId,
+      groupMeta,
+    ),
+  ];
   if (priorRows.length === 0) {
     return result;
   }
@@ -274,20 +358,26 @@ export async function loadPriorOutstandingByParticipantId(params: {
   ];
 
   const phoneHashes = await loadPhoneHashMaps(userIds, guestTokens);
+  const objectMeta = new Map([...eventMeta, ...groupMeta]);
 
-  const indexedPrior = priorRows.map((row) => {
-    const meta = eventMeta.get(row.eventId)!;
+  const indexedPrior = priorRows.flatMap((row) => {
+    const meta = objectMeta.get(row.eventId);
+    if (!meta) {
+      return [];
+    }
     const phoneHash =
       (row.userId ? phoneHashes.byUserId.get(row.userId) : undefined) ??
       (row.guestPiiToken ? phoneHashes.byGuestToken.get(row.guestPiiToken) : undefined) ??
       null;
-    return {
-      eventId: row.eventId,
-      eventTitle: meta.title,
-      amount: row.amount,
-      createdAt: meta.createdAt,
-      identityKeys: identityKeysForParticipant(row.userId, phoneHash),
-    };
+    return [
+      {
+        eventId: row.eventId,
+        eventTitle: meta.title,
+        amount: row.amount,
+        createdAt: meta.createdAt,
+        identityKeys: identityKeysForParticipant(row.userId, phoneHash),
+      },
+    ];
   });
 
   for (const participant of params.participants) {

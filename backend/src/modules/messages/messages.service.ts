@@ -3,7 +3,11 @@ import { AppError } from '../../infrastructure/errors';
 import { supabaseAdmin } from '../../infrastructure/supabase';
 import { getPaymentConfigForPhone } from '../../config/payment-methods.config';
 import { getHandles } from '../profile/profile.service';
-import { assertEventOwner, fetchEventRow } from '../events/event.service';
+import {
+  assertEventOwner,
+  assertStandaloneEvent,
+  fetchEventRow,
+} from '../events/event.service';
 import { composeParticipantMessage } from './a3.agent';
 import { assembleParticipantMessage, buildStandardOpeningLine } from './message-assembler';
 import type { PayerHandleInput } from './deepLinks';
@@ -256,6 +260,7 @@ export async function previewEventMessages(
 ): Promise<MessagePreviewResponse> {
   const eventRow = await fetchEventRow(eventId);
   await assertEventOwner(eventRow, userId);
+  assertStandaloneEvent(eventRow);
   await ensureMessagingStage(eventId, eventRow.ai_stage);
   const previews = await buildMessagePreviewsForEvent(eventId, eventRow.payer_id);
   return { previews };

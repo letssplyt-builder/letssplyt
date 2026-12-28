@@ -27,3 +27,24 @@ export function notifyMemberShareEdited(
     event_title: eventTitle,
   }, eventId);
 }
+
+export function notifyGroupMemberShareReady(
+  memberUserId: string,
+  groupTitle: string,
+  groupId: string,
+): void {
+  const title = 'Your share is ready';
+  const body = `Your share for ${groupTitle} is ready to view.`;
+  notifyUserInboxAndPush(
+    memberUserId,
+    'share_ready',
+    title,
+    body,
+    {
+      type: 'share_ready',
+      group_id: groupId,
+      event_title: groupTitle,
+    },
+    null,
+  );
+}

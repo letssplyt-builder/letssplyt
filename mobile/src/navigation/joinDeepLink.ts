@@ -1,3 +1,13 @@
+/** Expo Go / dev-client launch URLs — not in-app join or Groups routes. */
+export function isExpoRuntimeUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return (
+    lower.includes('expo-development-client') ||
+    lower.startsWith('exp://') ||
+    lower.startsWith('exps://')
+  );
+}
+
 export type JoinDeepLinkKind = 'event' | 'group';
 
 export interface ParsedJoinDeepLink {

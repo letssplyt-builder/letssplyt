@@ -1,3 +1,4 @@
+import { isStandaloneCounterpartyRow } from '@letssplyt/shared/counterparty.types';
 import { AppError } from '../../infrastructure/errors';
 import { supabaseAdmin } from '../../infrastructure/supabase';
 import { getGuestDetail } from './guest-detail.service';
@@ -41,6 +42,7 @@ function collectMemberDisputeTargets(
 ): Array<{ event_id: string; participant_id: string }> {
   const rows = [...detail.outstanding, ...detail.history];
   return rows
+    .filter(isStandaloneCounterpartyRow)
     .filter(
       (row) =>
         row.direction === 'owed_to_me' &&
@@ -142,6 +144,7 @@ export async function memberNetSettle(
   const results: BulkSettlementResultItem[] = [];
 
   for (const row of owedToMe) {
+    if (!isStandaloneCounterpartyRow(row)) continue;
     try {
       const result = await payerConfirmOffset(
         viewerId,
@@ -166,6 +169,7 @@ export async function memberNetSettle(
       : input;
 
   for (const row of iOwe) {
+    if (!isStandaloneCounterpartyRow(row)) continue;
     try {
       const result = await selfReportPayment(
         viewerId,
@@ -223,9 +227,9 @@ export async function memberConfirmAll(
   counterpartyUserId: string,
 ): Promise<BulkConfirmAllResult> {
   const detail = await getMemberDetail(viewerId, counterpartyUserId);
-  const targets = detail.outstanding.filter(
-    (row) => row.direction === 'owed_to_me' && row.payment_status === 'self_reported',
-  );
+  const targets = detail.outstanding
+    .filter(isStandaloneCounterpartyRow)
+    .filter((row) => row.direction === 'owed_to_me' && row.payment_status === 'self_reported');
 
   const eventsFullySettled: string[] = [];
   const results: BulkSettlementResultItem[] = [];
@@ -285,9 +289,9 @@ export async function memberMarkPaidAll(
   input: MarkParticipantPaidInput,
 ): Promise<BulkConfirmAllResult> {
   const detail = await getMemberDetail(viewerId, counterpartyUserId);
-  const targets = detail.outstanding.filter(
-    (row) => row.direction === 'owed_to_me' && row.payment_status === 'pending',
-  );
+  const targets = detail.outstanding
+    .filter(isStandaloneCounterpartyRow)
+    .filter((row) => row.direction === 'owed_to_me' && row.payment_status === 'pending');
 
   const eventsFullySettled: string[] = [];
   const results: BulkSettlementResultItem[] = [];
