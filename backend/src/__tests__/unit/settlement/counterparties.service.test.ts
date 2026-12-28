@@ -194,4 +194,81 @@ describe('counterparties.service', () => {
       },
     ]);
   });
+
+  it('includes outstanding group shares and ignores in-group event participants', async () => {
+    mockSupabase.__pushMockResultForTable('events', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('participants', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('groups', {
+      data: [{ id: 'group-tahoe' }],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', {
+      data: [
+        {
+          user_id: MEMBER_ID,
+          amount_owed: 80,
+          payment_status: 'pending',
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('users', {
+      data: [
+        {
+          id: MEMBER_ID,
+          display_name: 'Alex',
+          avatar_colour: '#4F46E5',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await getMemberCounterparties(VIEWER_ID);
+
+    expect(result.owe_you).toEqual([
+      {
+        user_id: MEMBER_ID,
+        display_name: 'Alex',
+        avatar_colour: '#4F46E5',
+        net_amount: 80,
+      },
+    ]);
+    expect(result.you_owe).toEqual([]);
+  });
+
+  it('drops a member from the dashboard after their group share is confirmed', async () => {
+    mockSupabase.__pushMockResultForTable('events', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('participants', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('groups', {
+      data: [{ id: 'group-tahoe' }],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', {
+      data: [
+        {
+          user_id: MEMBER_ID,
+          amount_owed: 80,
+          payment_status: 'confirmed',
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('users', {
+      data: [
+        {
+          id: MEMBER_ID,
+          display_name: 'Alex',
+          avatar_colour: '#4F46E5',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await getMemberCounterparties(VIEWER_ID);
+
+    expect(result.owe_you).toEqual([]);
+    expect(result.you_owe).toEqual([]);
+  });
 });

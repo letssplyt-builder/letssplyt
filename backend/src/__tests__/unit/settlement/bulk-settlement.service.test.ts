@@ -26,12 +26,24 @@ jest.mock('../../../modules/settlement/settlement.service', () => ({
   payerConfirmOffset: jest.fn(),
 }));
 
+jest.mock('../../../modules/groups/group-settlement.service', () => ({
+  markGroupMemberPaid: jest.fn(),
+  selfReportGroupMemberPayment: jest.fn(),
+  confirmGroupMemberPayment: jest.fn(),
+  payerConfirmGroupOffset: jest.fn(),
+}));
+
 jest.mock('../../../modules/settlement/settlement-push', () => ({
   notifyCreatorMemberPaidAll: jest.fn(),
 }));
 
 import { getGuestDetail } from '../../../modules/settlement/guest-detail.service';
 import { getMemberDetail } from '../../../modules/settlement/member-detail.service';
+import {
+  markGroupMemberPaid,
+  payerConfirmGroupOffset,
+  selfReportGroupMemberPayment,
+} from '../../../modules/groups/group-settlement.service';
 import {
   confirmPayment,
   disputePayment,
@@ -278,6 +290,118 @@ describe('bulk-settlement.service', () => {
       PART_A,
       { payment_method: 'cash' },
     );
+  });
+
+  it('mark-paid-all settles pending group rows as well as events', async () => {
+    const GROUP_ID = 'group-tahoe';
+    const GROUP_MEMBER = 'gm-sam';
+    jest.mocked(getMemberDetail).mockResolvedValue({
+      counterparty: {
+        user_id: COUNTERPARTY_ID,
+        display_name: 'Alex',
+        avatar_colour: '#000',
+      },
+      net_amount: 110,
+      currency: 'USD',
+      outstanding: [
+        {
+          kind: 'event',
+          event_id: EVENT_A,
+          event_title: 'Dinner A',
+          event_date: '2026-01-01',
+          amount: 30,
+          direction: 'owed_to_me',
+          payment_status: 'pending',
+          participant_id: PART_A,
+        },
+        {
+          kind: 'group',
+          event_id: null,
+          group_id: GROUP_ID,
+          event_title: 'Tahoe',
+          event_date: '2026-12-20',
+          amount: 80,
+          direction: 'owed_to_me',
+          payment_status: 'pending',
+          participant_id: GROUP_MEMBER,
+        },
+      ],
+      history: [],
+    });
+
+    jest.mocked(markParticipantPaid).mockResolvedValue({
+      participant_id: PART_A,
+      payment_status: 'confirmed',
+      event_fully_settled: false,
+    });
+    jest.mocked(markGroupMemberPaid).mockResolvedValue({
+      member_id: GROUP_MEMBER,
+      payment_status: 'confirmed',
+      group_fully_settled: false,
+    });
+
+    const result = await memberMarkPaidAll(VIEWER_ID, COUNTERPARTY_ID, {
+      payment_method: 'cash',
+    });
+
+    expect(result.updated_count).toBe(2);
+    expect(markParticipantPaid).toHaveBeenCalledTimes(1);
+    expect(markGroupMemberPaid).toHaveBeenCalledWith(
+      VIEWER_ID,
+      GROUP_ID,
+      GROUP_MEMBER,
+      { payment_method: 'cash' },
+    );
+  });
+
+  it('net-settle reports unpaid group shares the viewer owes', async () => {
+    const GROUP_ID = 'group-tahoe';
+    const GROUP_MEMBER = 'gm-viewer';
+    jest.mocked(getMemberDetail).mockResolvedValue({
+      counterparty: {
+        user_id: COUNTERPARTY_ID,
+        display_name: 'Alex',
+        avatar_colour: '#000',
+      },
+      net_amount: -80,
+      currency: 'USD',
+      outstanding: [
+        {
+          kind: 'group',
+          event_id: null,
+          group_id: GROUP_ID,
+          event_title: 'Tahoe',
+          event_date: '2026-12-20',
+          amount: 80,
+          direction: 'i_owe',
+          payment_status: 'pending',
+          participant_id: GROUP_MEMBER,
+        },
+      ],
+      history: [],
+    });
+    jest.mocked(selfReportGroupMemberPayment).mockResolvedValue({
+      member_id: GROUP_MEMBER,
+      payment_status: 'confirmed',
+      group_fully_settled: false,
+    });
+    mockSupabase.__setMockResultForTable('users', {
+      data: { display_name: 'Viewer' },
+      error: null,
+    });
+
+    const result = await memberNetSettle(VIEWER_ID, COUNTERPARTY_ID, {
+      payment_method: 'venmo',
+    });
+
+    expect(result.updated_count).toBe(1);
+    expect(selfReportGroupMemberPayment).toHaveBeenCalledWith(
+      VIEWER_ID,
+      GROUP_ID,
+      GROUP_MEMBER,
+      { payment_method: 'venmo' },
+    );
+    expect(payerConfirmGroupOffset).not.toHaveBeenCalled();
   });
 
   it('dispute-all targets confirmed rows in history (not only outstanding)', async () => {

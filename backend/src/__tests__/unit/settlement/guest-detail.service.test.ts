@@ -79,4 +79,43 @@ describe('guest-detail.service', () => {
       }),
     ]);
   });
+
+  it('lists the matching group share and not in-group event rows', async () => {
+    mockSupabase.__pushMockResultForTable('events', { data: [], error: null });
+    mockSupabase.__pushMockResultForTable('groups', {
+      data: [{ id: 'group-1', title: 'Tahoe', created_at: '2026-12-20T00:00:00.000Z' }],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('group_members', {
+      data: [
+        {
+          id: 'gm-1',
+          group_id: 'group-1',
+          display_name: 'Sam',
+          amount_owed: 40,
+          payment_status: 'pending',
+          guest_pii_token: 'pii-1',
+          join_method: 'qr_web',
+        },
+      ],
+      error: null,
+    });
+    mockSupabase.__pushMockResultForTable('guest_pii', {
+      data: [{ id: 'pii-1', phone_hash: 'hash-1' }],
+      error: null,
+    });
+
+    const result = await getGuestDetail(VIEWER_ID, 'hash-1');
+
+    expect(result.amount).toBe(40);
+    expect(result.outstanding).toEqual([
+      expect.objectContaining({
+        kind: 'group',
+        group_id: 'group-1',
+        event_id: null,
+        participant_id: 'gm-1',
+        can_nudge: false,
+      }),
+    ]);
+  });
 });

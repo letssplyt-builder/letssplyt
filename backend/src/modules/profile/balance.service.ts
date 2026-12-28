@@ -42,6 +42,38 @@ async function sumGuestOutstanding(viewerId: string): Promise<number> {
     total = roundMoney(total + amount);
   }
 
+  const { data: ownedGroups, error: groupsError } = await supabaseAdmin
+    .from('groups')
+    .select('id')
+    .eq('payer_id', viewerId)
+    .is('deleted_at', null);
+
+  if (groupsError) {
+    throw new AppError('BALANCE_FETCH_FAILED', 'Could not load balance', 500);
+  }
+
+  const groupIds = (ownedGroups ?? []).map((row) => row.id as string);
+  if (groupIds.length === 0) {
+    return total;
+  }
+
+  const { data: groupGuests, error: groupGuestError } = await supabaseAdmin
+    .from('group_members')
+    .select('amount_owed, payment_status')
+    .in('group_id', groupIds)
+    .is('user_id', null);
+
+  if (groupGuestError) {
+    throw new AppError('BALANCE_FETCH_FAILED', 'Could not load balance', 500);
+  }
+
+  for (const row of groupGuests ?? []) {
+    if (!isOutstandingPaymentStatus(row.payment_status as string)) continue;
+    const amount = row.amount_owed as number | null;
+    if (amount === null || amount <= 0) continue;
+    total = roundMoney(total + amount);
+  }
+
   return total;
 }
 

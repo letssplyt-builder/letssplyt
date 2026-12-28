@@ -17,7 +17,7 @@ import { PrimaryButton } from '../../components/PrimaryButton';
 import { ScreenTopBar } from '../../components/navigation/ScreenTopBar';
 import { useAppInsets } from '../../hooks/useAppInsets';
 import { useThemedStyles } from '../../hooks/useThemedStyles';
-import { openEventDetail } from '../../navigation/eventNavigation';
+import { openEventDetail, openGroupDetail } from '../../navigation/eventNavigation';
 import type { HomeStackParamList, MainTabParamList } from '../../navigation/types';
 import { isApiRequestError } from '../../services/api';
 import * as settlementService from '../../services/settlement.service';
@@ -161,8 +161,18 @@ export function GuestDetailScreen({ navigation, route }: Props) {
     return () => clearDetail();
   }, [refresh, clearDetail]);
 
-  const openEvent = (eventId: string) => {
-    openEventDetail(navigation, eventId);
+  const openLedgerRow = (row: {
+    kind?: 'event' | 'group';
+    event_id: string | null;
+    group_id?: string | null;
+  }) => {
+    if (row.kind === 'group' && row.group_id) {
+      openGroupDetail(navigation, row.group_id, 'creator');
+      return;
+    }
+    if (row.event_id) {
+      openEventDetail(navigation, row.event_id);
+    }
   };
 
   const pendingOutstanding =
@@ -211,10 +221,10 @@ export function GuestDetailScreen({ navigation, route }: Props) {
 
   const confirmMarkAllPaid = () => {
     if (!guestDetail || pendingOutstanding.length === 0) return;
-    const eventLabel = pendingOutstanding.length === 1 ? 'event' : 'events';
+    const paymentLabel = pendingOutstanding.length === 1 ? 'payment' : 'payments';
     Alert.alert(
       'Mark all paid?',
-      `Mark ${pendingOutstanding.length} ${eventLabel} paid for ${guestDetail.display_name}? Total ${formatMoney(markAllPaidTotal, guestDetail.currency)}.`,
+      `Mark ${pendingOutstanding.length} ${paymentLabel} paid for ${guestDetail.display_name}? Total ${formatMoney(markAllPaidTotal, guestDetail.currency)}.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Mark paid', onPress: () => void submitMarkAllPaid() },
@@ -296,11 +306,14 @@ export function GuestDetailScreen({ navigation, route }: Props) {
                 <Pressable
                   key={row.participant_id}
                   accessibilityRole="button"
-                  onPress={() => openEvent(row.event_id)}
+                  onPress={() => openLedgerRow(row)}
                   style={styles.eventRow}
                 >
                   <View style={styles.eventBody}>
                     <Text style={styles.eventTitle}>{row.event_title}</Text>
+                    {row.kind === 'group' ? (
+                      <Text style={styles.eventMeta}>Trip</Text>
+                    ) : null}
                   </View>
                   <Text style={styles.eventAmount}>{formatMoney(row.amount)}</Text>
                 </Pressable>
@@ -323,7 +336,7 @@ export function GuestDetailScreen({ navigation, route }: Props) {
                       <Pressable
                         key={`history-${row.participant_id}`}
                         accessibilityRole="button"
-                        onPress={() => openEvent(row.event_id)}
+                        onPress={() => openLedgerRow(row)}
                         style={styles.eventRow}
                       >
                         <View style={styles.eventBody}>

@@ -23,7 +23,11 @@ import { CollectDisclosureSection } from '../../components/settlement/CollectDis
 import { CounterpartyRow } from '../../components/settlement/CounterpartyRow';
 import { SCREEN_HORIZONTAL_PADDING } from '../../constants/layout';
 import { useAppInsets } from '../../hooks/useAppInsets';
-import { closePostCreateQrAndOpenEventDetail, openEventDetail } from '../../navigation/eventNavigation';
+import {
+  closePostCreateQrAndOpenEventDetail,
+  openEventDetail,
+  openGroupDetail,
+} from '../../navigation/eventNavigation';
 import type {
   HomeStackParamList,
   MainTabParamList,
@@ -239,6 +243,10 @@ export function HomeScreen({ navigation }: Props) {
                 directionLabel={guest.kind === 'name_only' ? 'Cash' : 'Guest'}
                 amountTone="positive"
                 onPress={() => {
+                  if (guest.kind === 'name_only' && guest.group_id) {
+                    openGroupDetail(navigation, guest.group_id, 'creator');
+                    return;
+                  }
                   if (guest.kind === 'name_only' && guest.event_id) {
                     handleOpenEvent(guest.event_id);
                     return;

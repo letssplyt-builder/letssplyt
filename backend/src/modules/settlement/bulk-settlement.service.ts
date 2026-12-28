@@ -1,6 +1,15 @@
-import { isStandaloneCounterpartyRow } from '@letssplyt/shared/counterparty.types';
+import {
+  isGroupCounterpartyRow,
+  isStandaloneCounterpartyRow,
+} from '@letssplyt/shared/counterparty.types';
 import { AppError } from '../../infrastructure/errors';
 import { supabaseAdmin } from '../../infrastructure/supabase';
+import {
+  confirmGroupMemberPayment,
+  markGroupMemberPaid,
+  payerConfirmGroupOffset,
+  selfReportGroupMemberPayment,
+} from '../groups/group-settlement.service';
 import { getGuestDetail } from './guest-detail.service';
 import { getMemberDetail } from './member-detail.service';
 import { isOutstandingPaymentStatus } from './outstanding';
@@ -16,7 +25,8 @@ import {
 } from './settlement.service';
 
 export interface BulkSettlementResultItem {
-  event_id: string;
+  event_id: string | null;
+  group_id?: string | null;
   participant_id: string;
   payment_status: string;
 }
@@ -60,10 +70,13 @@ function collectGuestDisputeTargets(
   const rows = [...detail.outstanding, ...detail.history];
   return rows
     .filter(
-      (row) => row.payment_status === 'confirmed' || row.payment_status === 'self_reported',
+      (row) =>
+        row.kind !== 'group' &&
+        Boolean(row.event_id) &&
+        (row.payment_status === 'confirmed' || row.payment_status === 'self_reported'),
     )
     .map((row) => ({
-      event_id: row.event_id,
+      event_id: row.event_id as string,
       participant_id: row.participant_id,
     }));
 }
@@ -76,6 +89,16 @@ function isSkippableBulkError(err: unknown): boolean {
     return true;
   }
   return false;
+}
+
+function resultMatchesRow(
+  entry: BulkSettlementResultItem,
+  row: { event_id: string | null; group_id?: string | null; participant_id: string | null },
+): boolean {
+  if (row.group_id) {
+    return entry.group_id === row.group_id && entry.participant_id === row.participant_id;
+  }
+  return entry.event_id === row.event_id && entry.participant_id === row.participant_id;
 }
 
 async function applyBulkAction<T extends BulkSettlementResultItem>(
@@ -144,8 +167,18 @@ export async function memberNetSettle(
   const results: BulkSettlementResultItem[] = [];
 
   for (const row of owedToMe) {
-    if (!isStandaloneCounterpartyRow(row)) continue;
     try {
+      if (isGroupCounterpartyRow(row)) {
+        const result = await payerConfirmGroupOffset(viewerId, row.group_id, row.participant_id);
+        results.push({
+          event_id: null,
+          group_id: row.group_id,
+          participant_id: row.participant_id,
+          payment_status: result.payment_status,
+        });
+        continue;
+      }
+      if (!isStandaloneCounterpartyRow(row)) continue;
       const result = await payerConfirmOffset(
         viewerId,
         row.event_id,
@@ -169,8 +202,23 @@ export async function memberNetSettle(
       : input;
 
   for (const row of iOwe) {
-    if (!isStandaloneCounterpartyRow(row)) continue;
     try {
+      if (isGroupCounterpartyRow(row)) {
+        const result = await selfReportGroupMemberPayment(
+          viewerId,
+          row.group_id,
+          row.participant_id,
+          paymentInput,
+        );
+        results.push({
+          event_id: null,
+          group_id: row.group_id,
+          participant_id: row.participant_id,
+          payment_status: result.payment_status,
+        });
+        continue;
+      }
+      if (!isStandaloneCounterpartyRow(row)) continue;
       const result = await selfReportPayment(
         viewerId,
         row.event_id,
@@ -191,10 +239,7 @@ export async function memberNetSettle(
 
   const paidIoweTotal = iOwe.reduce((sum, row) => {
     const paid = results.some(
-      (entry) =>
-        entry.event_id === row.event_id &&
-        entry.participant_id === row.participant_id &&
-        entry.payment_status === 'confirmed',
+      (entry) => resultMatchesRow(entry, row) && entry.payment_status === 'confirmed',
     );
     return paid ? sum + row.amount : sum;
   }, 0);
@@ -227,15 +272,30 @@ export async function memberConfirmAll(
   counterpartyUserId: string,
 ): Promise<BulkConfirmAllResult> {
   const detail = await getMemberDetail(viewerId, counterpartyUserId);
-  const targets = detail.outstanding
-    .filter(isStandaloneCounterpartyRow)
-    .filter((row) => row.direction === 'owed_to_me' && row.payment_status === 'self_reported');
+  const targets = detail.outstanding.filter(
+    (row) => row.direction === 'owed_to_me' && row.payment_status === 'self_reported',
+  );
 
   const eventsFullySettled: string[] = [];
   const results: BulkSettlementResultItem[] = [];
 
   for (const row of targets) {
     try {
+      if (isGroupCounterpartyRow(row)) {
+        const result = await confirmGroupMemberPayment(
+          viewerId,
+          row.group_id,
+          row.participant_id,
+        );
+        results.push({
+          event_id: null,
+          group_id: row.group_id,
+          participant_id: row.participant_id,
+          payment_status: result.payment_status,
+        });
+        continue;
+      }
+      if (!isStandaloneCounterpartyRow(row)) continue;
       const result = await confirmPayment(viewerId, row.event_id, row.participant_id);
       results.push({
         event_id: row.event_id,
@@ -289,15 +349,31 @@ export async function memberMarkPaidAll(
   input: MarkParticipantPaidInput,
 ): Promise<BulkConfirmAllResult> {
   const detail = await getMemberDetail(viewerId, counterpartyUserId);
-  const targets = detail.outstanding
-    .filter(isStandaloneCounterpartyRow)
-    .filter((row) => row.direction === 'owed_to_me' && row.payment_status === 'pending');
+  const targets = detail.outstanding.filter(
+    (row) => row.direction === 'owed_to_me' && row.payment_status === 'pending',
+  );
 
   const eventsFullySettled: string[] = [];
   const results: BulkSettlementResultItem[] = [];
 
   for (const row of targets) {
     try {
+      if (isGroupCounterpartyRow(row)) {
+        const result = await markGroupMemberPaid(
+          viewerId,
+          row.group_id,
+          row.participant_id,
+          input,
+        );
+        results.push({
+          event_id: null,
+          group_id: row.group_id,
+          participant_id: row.participant_id,
+          payment_status: result.payment_status,
+        });
+        continue;
+      }
+      if (!isStandaloneCounterpartyRow(row)) continue;
       const result = await markParticipantPaid(viewerId, row.event_id, row.participant_id, input);
       results.push({
         event_id: row.event_id,
@@ -334,6 +410,21 @@ export async function guestConfirmAll(
 
   for (const row of targets) {
     try {
+      if (row.kind === 'group' && row.group_id) {
+        const result = await confirmGroupMemberPayment(
+          viewerId,
+          row.group_id,
+          row.participant_id,
+        );
+        results.push({
+          event_id: null,
+          group_id: row.group_id,
+          participant_id: row.participant_id,
+          payment_status: result.payment_status,
+        });
+        continue;
+      }
+      if (!row.event_id) continue;
       const result = await confirmPayment(viewerId, row.event_id, row.participant_id);
       results.push({
         event_id: row.event_id,
@@ -394,6 +485,22 @@ export async function guestMarkPaidAll(
 
   for (const row of targets) {
     try {
+      if (row.kind === 'group' && row.group_id) {
+        const result = await markGroupMemberPaid(
+          viewerId,
+          row.group_id,
+          row.participant_id,
+          input,
+        );
+        results.push({
+          event_id: null,
+          group_id: row.group_id,
+          participant_id: row.participant_id,
+          payment_status: result.payment_status,
+        });
+        continue;
+      }
+      if (!row.event_id) continue;
       const result = await markParticipantPaid(viewerId, row.event_id, row.participant_id, input);
       results.push({
         event_id: row.event_id,

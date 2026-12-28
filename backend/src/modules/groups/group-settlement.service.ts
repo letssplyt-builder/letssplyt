@@ -9,6 +9,16 @@ import {
 import { assertGroupOwner, fetchGroupRow } from './group.service';
 
 const MARK_PAID_METHODS = new Set(['cash', 'zelle', 'bank_transfer', 'other']);
+const SELF_REPORT_METHODS = new Set([
+  'venmo',
+  'paypal',
+  'cashapp',
+  'zelle',
+  'wise',
+  'cash',
+  'bank_transfer',
+  'other',
+]);
 
 interface GroupMemberSettlementRow {
   id: string;
@@ -244,5 +254,173 @@ export async function disputeGroupMemberPayment(
   return {
     member_id: memberId,
     payment_status: 'disputed',
+  };
+}
+
+interface GroupSettlementWriteResult {
+  member_id: string;
+  payment_status: 'confirmed';
+  group_fully_settled: boolean;
+}
+
+async function confirmGroupMemberStatus(params: {
+  groupId: string;
+  memberId: string;
+  fromStatuses: string[];
+  fields: Record<string, unknown>;
+}): Promise<void> {
+  const { data: updated, error } = await supabaseAdmin
+    .from('group_members')
+    .update(params.fields)
+    .eq('id', params.memberId)
+    .eq('group_id', params.groupId)
+    .in('payment_status', params.fromStatuses)
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError('DB_WRITE_FAILED', error.message, 500);
+  }
+  if (!updated) {
+    throw new AppError(
+      'INVALID_PAYMENT_STATUS',
+      'Payment could not be confirmed — status may have changed',
+      409,
+    );
+  }
+}
+
+export async function selfReportGroupMemberPayment(
+  userId: string,
+  groupId: string,
+  memberId: string,
+  input: { payment_method: string; note?: string },
+): Promise<GroupSettlementWriteResult> {
+  if (!SELF_REPORT_METHODS.has(input.payment_method)) {
+    throw new AppError('VALIDATION_ERROR', 'Invalid payment_method', 400);
+  }
+
+  const group = await fetchGroupRow(groupId);
+  await assertGroupMessagesSent(group.messages_sent_at);
+
+  const member = await loadGroupMemberRow(groupId, memberId);
+  if (!member.user_id || member.user_id !== userId) {
+    throw new AppError('FORBIDDEN', 'Only the member can self-report payment', 403);
+  }
+
+  const fromStatus = member.payment_status as PaymentStatus;
+  if (fromStatus !== 'pending' && fromStatus !== 'disputed') {
+    throw new AppError(
+      'INVALID_PAYMENT_STATUS',
+      'Payment can only be reported when status is pending or disputed',
+      409,
+    );
+  }
+
+  assertTransitionAllowed(fromStatus, 'confirmed');
+
+  const now = new Date().toISOString();
+  await confirmGroupMemberStatus({
+    groupId,
+    memberId,
+    fromStatuses: ['pending', 'disputed'],
+    fields: {
+      payment_status: 'confirmed',
+      self_reported_at: now,
+      self_reported_method: input.payment_method,
+      confirmed_at: now,
+    },
+  });
+
+  const groupFullySettled = await checkAndMarkGroupSettled(groupId, group.payer_id);
+
+  return {
+    member_id: memberId,
+    payment_status: 'confirmed',
+    group_fully_settled: groupFullySettled,
+  };
+}
+
+export async function confirmGroupMemberPayment(
+  userId: string,
+  groupId: string,
+  memberId: string,
+): Promise<GroupSettlementWriteResult> {
+  const group = await fetchGroupRow(groupId);
+  await assertGroupOwner(group, userId);
+  await assertGroupMessagesSent(group.messages_sent_at);
+
+  const member = await loadGroupMemberRow(groupId, memberId);
+  if (member.user_id === userId) {
+    throw new AppError('FORBIDDEN', 'Members cannot confirm their own payment', 403);
+  }
+
+  const fromStatus = member.payment_status as PaymentStatus;
+  if (fromStatus !== 'self_reported') {
+    throw new AppError(
+      'INVALID_PAYMENT_STATUS',
+      'Payment can only be confirmed when status is self_reported',
+      409,
+    );
+  }
+
+  const now = new Date().toISOString();
+  await confirmGroupMemberStatus({
+    groupId,
+    memberId,
+    fromStatuses: ['self_reported'],
+    fields: {
+      payment_status: 'confirmed',
+      confirmed_at: now,
+    },
+  });
+
+  const groupFullySettled = await checkAndMarkGroupSettled(groupId, group.payer_id);
+
+  return {
+    member_id: memberId,
+    payment_status: 'confirmed',
+    group_fully_settled: groupFullySettled,
+  };
+}
+
+export async function payerConfirmGroupOffset(
+  payerId: string,
+  groupId: string,
+  memberId: string,
+): Promise<GroupSettlementWriteResult> {
+  const group = await fetchGroupRow(groupId);
+  await assertGroupOwner(group, payerId);
+  await assertGroupMessagesSent(group.messages_sent_at);
+
+  const member = await loadGroupMemberRow(groupId, memberId);
+  const fromStatus = member.payment_status as PaymentStatus;
+  if (fromStatus !== 'pending' && fromStatus !== 'disputed') {
+    throw new AppError(
+      'INVALID_PAYMENT_STATUS',
+      'Offset confirmation requires pending or disputed status',
+      409,
+    );
+  }
+
+  assertTransitionAllowed(fromStatus, 'confirmed');
+
+  const now = new Date().toISOString();
+  await confirmGroupMemberStatus({
+    groupId,
+    memberId,
+    fromStatuses: ['pending', 'disputed'],
+    fields: {
+      payment_status: 'confirmed',
+      confirmed_at: now,
+    },
+  });
+
+  const groupFullySettled = await checkAndMarkGroupSettled(groupId, group.payer_id);
+
+  return {
+    member_id: memberId,
+    payment_status: 'confirmed',
+    group_fully_settled: groupFullySettled,
   };
 }
